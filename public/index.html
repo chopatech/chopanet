@@ -1,0 +1,84 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CHOPA TECH</title><link rel="stylesheet" href="css/style.css"></head><body>
+<div class="app"><nav class="side" id="side"></nav><main id="main"></main></div><div id="layer"></div>
+<script src="js/api.js"></script>
+<script>
+if (!localStorage.getItem("chopa_token")) location.href = "login.html";
+const $ = (s) => document.querySelector(s), esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const tzs = (n) => "TSh " + Number(n || 0).toLocaleString("en-US");
+const dur = (m) => m >= 1440 ? m / 1440 + " day" + (m >= 2880 ? "s" : "") : m >= 60 ? m / 60 + " hr" : m + " min";
+const user = JSON.parse(localStorage.getItem("chopa_user") || "{}");
+const TABS = [["home", "🏠", "Overview"], ["vouchers", "🎫", "Vouchers"], ["packages", "📦", "Packages"], ["routers", "📡", "Routers"], ["payments", "💰", "Payments"]];
+let tab = location.hash.slice(1) || "home";
+function toast(t) { const e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 2500); }
+function side() { $("#side").innerHTML = `<div class="logo"><i>CT</i> CHOPA TECH</div>` + TABS.map(([k, i, l]) => `<button class="nav ${k === tab ? "on" : ""}" data-t="${k}">${i}<span>${l}</span></button>`).join("") +
+  `<div class="grow"></div><button class="nav" id="out">🚪<span>Sign out</span></button>`;
+  document.querySelectorAll("[data-t]").forEach(b => b.onclick = () => go(b.dataset.t)); $("#out").onclick = () => { localStorage.clear(); location.href = "login.html"; }; }
+function go(t) { tab = t; location.hash = t; side(); render(); }
+function modal(title, html, onSave, label = "Save") {
+  $("#layer").innerHTML = `<div class="modal"><div class="card"><h3 style="margin-bottom:14px">${title}</h3><div class="err" id="me"></div><form id="mf">${html}<div class="row" style="margin-top:6px"><button type="button" class="btn ghost" id="mc">Cancel</button><button class="btn">${label}</button></div></form></div></div>`;
+  $("#mc").onclick = () => $("#layer").innerHTML = "";
+  $("#mf").onsubmit = async (e) => { e.preventDefault(); const b = e.submitter; b.disabled = true; try { await onSave(Object.fromEntries(new FormData(e.target))); $("#layer").innerHTML = ""; render(); } catch (x) { $("#me").textContent = x.message; $("#me").style.display = "block"; b.disabled = false; } };
+}
+const head = (t, btn) => `<div class="top"><h1>${t}</h1>${btn || ""}</div>`;
+const empty = (t) => `<div class="empty">${t}</div>`;
+const V = {
+  async home() {
+    const d = await Api.get("/dashboard"), max = Math.max(1, ...d.salesByDay.map(x => x.total));
+    const steps = [[d.routers > 0, "Connect your MikroTik router", "routers"], [d.packages > 0, "Create a package (e.g. 1 hour for TSh 500)", "packages"], [d.vouchersUnused > 0 || d.revenueMonth > 0, "Generate your first vouchers", "vouchers"]];
+    return head(`Hello ${esc((user.name || "").split(" ")[0])} 👋`) +
+      `<div class="grid"><div class="card stat"><small>Today</small><b>${tzs(d.revenueToday)}</b></div><div class="card stat"><small>This month</small><b>${tzs(d.revenueMonth)}</b></div>
+       <div class="card stat"><small>Routers online</small><b>${d.routersOnline}/${d.routers}</b></div><div class="card stat"><small>Unused vouchers</small><b>${d.vouchersUnused}</b></div></div>` +
+      (steps.every(s => s[0]) ? "" : `<div class="card" style="margin-bottom:16px"><h3 style="margin-bottom:12px">Get started</h3><div class="steps">${steps.map((s, i) => `<div class="step ${s[0] ? "done" : ""}"><div class="n">${s[0] ? "✓" : i + 1}</div><span>${s[1]}</span>${s[0] ? "" : `<button class="btn sm" data-go="${s[2]}">Start</button>`}</div>`).join("")}</div></div>`) +
+      `<div class="card"><h3>Sales — last 14 days</h3>${d.salesByDay.length ? `<div class="chart">${d.salesByDay.map(x => `<div style="height:${Math.max(3, x.total / max * 100)}%" data-t="${x.day}: ${tzs(x.total)}"></div>`).join("")}</div>` : empty("No sales yet. Share your hotspot payment page to start selling.")}</div>`;
+  },
+  async vouchers() {
+    const [v, p, r] = await Promise.all([Api.get("/vouchers"), Api.get("/packages"), Api.get("/routers")]);
+    window._v = { p, r };
+    return head("Vouchers", `<div class="row noprint" style="flex:0"><button class="btn ghost" id="copy">Copy unused codes</button><button class="btn" id="gen">+ Generate</button></div>`) +
+      `<div class="card tw">${v.length ? `<table><tr><th>Code</th><th>Package</th><th>Status</th><th>Router</th><th></th></tr>${v.map(x => `<tr><td><code>${x.code}</code></td><td>${esc(x.package)}</td>
+      <td><span class="pill ${x.status}">${x.status}</span>${x.router_id && !x.pushed ? ` <span class="pill failed" title="${esc(x.push_error)}">not on router</span>` : ""}</td><td>${x.router_id ? "✓" : "—"}</td>
+      <td>${x.status === "unused" ? `<button class="btn danger sm" data-rv="${x.id}">Revoke</button>` : ""}</td></tr>`).join("")}</table>` : empty("No vouchers yet. Tap “Generate” to make some.")}</div>`;
+  },
+  async packages() {
+    const p = await Api.get("/packages");
+    return head("Packages", `<button class="btn" id="addp">+ New package</button>`) + `<div class="grid">${p.map(x => `<div class="card"><h3>${esc(x.name)}</h3><b style="font-size:26px">${tzs(x.price)}</b>
+      <p style="color:var(--mut)">${dur(x.duration_minutes)}${x.data_mb ? " · " + x.data_mb + " MB" : " · unlimited data"}<br>Profile: ${esc(x.profile)}</p><button class="btn danger sm" data-dp="${x.id}">Remove</button></div>`).join("") || empty("No packages yet. Create one, like “1 Hour — TSh 500”.")}</div>`;
+  },
+  async routers() {
+    const r = await Api.get("/routers");
+    return head("Routers", `<button class="btn" id="addr">+ Add router</button>`) + `<div class="card tw">${r.length ? `<table><tr><th>Name</th><th>Address</th><th>Status</th><th></th></tr>${r.map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.host)}:${x.port}</td><td><span class="pill ${x.status}">${x.status}</span></td>
+      <td><button class="btn ghost sm" data-tr="${x.id}">Test</button> <button class="btn danger sm" data-dr="${x.id}">Delete</button></td></tr>`).join("")}</table>
+      <p style="color:var(--mut);font-size:13px">Customer payment page for a router: <code>${location.origin}/portal.html?r=ROUTER_ID</code> (IDs: ${r.map(x => x.name + " = " + x.id).map(esc).join(", ")})</p>` : empty("No routers yet. Add your MikroTik to start sending vouchers to it.")}</div>`;
+  },
+  async payments() {
+    const p = await Api.get("/payments");
+    return head("Payments") + `<div class="card tw">${p.length ? `<table><tr><th>When</th><th>Phone</th><th>Package</th><th>Amount</th><th>Status</th></tr>${p.map(x => `<tr><td>${esc(x.created_at)}</td><td>${esc(x.phone)}</td><td>${esc(x.package)}</td><td>${tzs(x.amount)}</td><td><span class="pill ${x.status}">${x.status}</span></td></tr>`).join("")}</table>` : empty("No payments yet.")}</div>`;
+  },
+};
+const F = (l, n, a = "") => `<div class="field"><label>${l}</label><input name="${n}" ${a}></div>`;
+async function render() {
+  const m = $("#main"); m.innerHTML = `<div class="empty">Loading…</div>`;
+  try { m.innerHTML = await V[tab](); } catch (e) { m.innerHTML = `<div class="err" style="display:block">${esc(e.message)}</div>`; return; }
+  const on = (s, f) => document.querySelectorAll(s).forEach(f);
+  on("[data-go]", b => b.onclick = () => go(b.dataset.go));
+  const act = async (fn, ok) => { try { await fn(); if (ok) toast(ok); render(); } catch (e) { toast(e.message); } };
+  on("[data-rv]", b => b.onclick = () => confirm("Revoke this voucher?") && act(() => Api.post(`/vouchers/${b.dataset.rv}/revoke`), "Voucher revoked"));
+  on("[data-dp]", b => b.onclick = () => confirm("Remove this package?") && act(() => Api.del(`/packages/${b.dataset.dp}`)));
+  on("[data-dr]", b => b.onclick = () => confirm("Delete this router?") && act(() => Api.del(`/routers/${b.dataset.dr}`)));
+  on("[data-tr]", b => b.onclick = () => act(async () => { const r = await Api.post(`/routers/${b.dataset.tr}/test`); toast(`Online · ${r.board} v${r.version}`); }));
+  if (tab === "vouchers") {
+    $("#gen").onclick = () => modal("Generate vouchers", `<div class="field"><label>Package</label><select name="package_id">${_v.p.map(x => `<option value="${x.id}">${esc(x.name)} — ${tzs(x.price)}</option>`).join("")}</select></div>
+      <div class="field"><label>Send to router</label><select name="router_id"><option value="">None (just make codes)</option>${_v.r.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select></div>${F("How many (1–100)", "count", 'type="number" min="1" max="100" value="10"')}`,
+      (f) => Api.post("/vouchers/generate", { package_id: +f.package_id, router_id: f.router_id ? +f.router_id : null, count: +f.count }), "Generate");
+    $("#copy").onclick = async () => { const v = (await Api.get("/vouchers")).filter(x => x.status === "unused").map(x => x.code).join("\n"); await navigator.clipboard.writeText(v); toast("Codes copied"); };
+  }
+  if (tab === "packages") $("#addp").onclick = () => modal("New package", F("Name", "name", 'required placeholder="1 Hour"') + F("Price (TSh)", "price", 'type="number" min="0" required placeholder="500"') +
+    F("Duration (minutes)", "duration_minutes", 'type="number" min="1" required placeholder="60"') + F("Data limit in MB (optional)", "data_mb", 'type="number" min="1"') + F("MikroTik hotspot profile", "profile", 'value="default"'),
+    (f) => Api.post("/packages", { name: f.name, price: +f.price, duration_minutes: +f.duration_minutes, data_mb: f.data_mb ? +f.data_mb : null, profile: f.profile }));
+  if (tab === "routers") $("#addr").onclick = () => modal("Add router", F("Name", "name", 'required placeholder="Main shop"') + F("Public hostname", "host", 'required placeholder="router.example.com"') +
+    F("HTTPS port", "port", 'type="number" value="443"') + F("API username", "username", "required") + F("API password", "password", 'type="password" required'),
+    (f) => Api.post("/routers", { ...f, port: +f.port }));
+}
+side(); render();
+</script></body></html>

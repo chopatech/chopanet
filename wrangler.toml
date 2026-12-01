@@ -1,0 +1,24 @@
+name = "chopa-tech"
+main = "src/worker.js"
+compatibility_date = "2024-11-01"
+
+# Static frontend; only /api/* runs the Worker code
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "chopa-tech"
+database_id = "PASTE_ID_FROM_wrangler_d1_create"
+
+[vars]
+PAYMENTS_PROVIDER = "mock"   # change to "live" after filling the TODO in src/worker.js
+APP_URL = "https://chopa-tech.YOUR-SUBDOMAIN.workers.dev"
+
+# Secrets (never put in this file):
+#   wrangler secret put JWT_SECRET
+#   wrangler secret put ENC_KEY               (64 hex chars)
+#   wrangler secret put WEBHOOK_SECRET
+#   wrangler secret put RESEND_API_KEY        (optional, for reset emails)
