@@ -11,11 +11,11 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "chopanet"
-database_id = "PASTE_ID_FROM_wrangler_d1_create"
+database_id = "81505ee5-e97f-4aa5-9fca-e9d52190d0f9"
 
 [vars]
 PAYMENTS_PROVIDER = "mock"   # change to "live" after filling the TODO in src/worker.js
-APP_URL = "https://chopanet.YOUR-SUBDOMAIN.workers.dev"
+APP_URL = "https://chopatech.com"
 
 # Secrets (never put in this file):
 #   wrangler secret put JWT_SECRET
