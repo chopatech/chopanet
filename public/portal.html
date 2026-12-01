@@ -1,15 +1,16 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Buy WiFi</title><meta name="theme-color" content="#0284c7"><link rel="stylesheet" href="css/style.css"></head><body><div class="portal">
-<h1 id="h" style="margin:16px 0 4px">Get online</h1><p style="color:var(--mut);margin-top:0">Pick a package and pay with mobile money.</p>
+<title>Buy WiFi</title><meta name="theme-color" content="#2563eb"><link rel="stylesheet" href="css/style.css"></head><body><div class="portal">
+<h1 id="h" style="margin:16px 0 4px">Get online</h1><p id="sub" style="color:var(--mut);margin-top:0">Pick a package and pay with mobile money.</p>
 <div class="err" id="err"></div><div id="list"></div>
 <form id="f" hidden><div class="field"><label>Mobile money number</label><input id="ph" inputmode="tel" placeholder="07XX XXX XXX" required></div><button class="btn block" id="b">Pay now</button></form>
-<div id="wait" class="card empty" hidden>📲 Approve the payment on your phone…</div>
+<div id="wait" class="card empty" hidden>Approve the payment on your phone…<p id="manual" style="font-size:13px"></p></div>
 <div id="done" class="card" hidden><p style="text-align:center;margin:0">Payment received! Your voucher code:</p><div class="big"><code id="code"></code></div>
 <p style="text-align:center;color:var(--mut)">Enter it on the WiFi login page to connect.</p></div></div>
 <script src="js/api.js"></script><script>
 const $ = (i) => document.getElementById(i), rid = +new URLSearchParams(location.search).get("r"); let pk = null;
 const fail = (t) => { $("err").textContent = t; $("err").style.display = "block"; };
-Api.pub.get("/pay/packages/" + rid).then(d => { $("h").textContent = d.hotspot;
+Api.pub.get("/pay/packages/" + rid).then(d => { document.title = d.brand || d.hotspot; $("h").textContent = d.brand || d.hotspot; if (d.welcome) $("sub").textContent = d.welcome; if (d.color) document.documentElement.style.setProperty("--brand", d.color);
+  if (d.pay_number) $("manual").textContent = `Prefer paying manually? Send to ${d.pay_number}${d.pay_name ? " (" + d.pay_name + ")" : ""}. ${d.pay_note || ""}`;
   $("list").innerHTML = d.packages.map(p => `<button class="pk" data-id="${p.id}"><span><b>${p.name}</b><br><small style="color:var(--mut)">${p.duration_minutes >= 60 ? p.duration_minutes / 60 + " hr" : p.duration_minutes + " min"}${p.data_mb ? " · " + p.data_mb + " MB" : ""}</small></span><b>TSh ${p.price.toLocaleString()}</b></button>`).join("") || "<p>No packages available.</p>";
   document.querySelectorAll(".pk").forEach(b => b.onclick = () => { pk = +b.dataset.id; document.querySelectorAll(".pk").forEach(x => x.classList.toggle("on", x === b)); $("f").hidden = false; });
 }).catch(e => fail(e.message));

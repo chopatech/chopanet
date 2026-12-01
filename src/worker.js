@@ -1,4 +1,4 @@
-// CHOPA TECH — Cloudflare Worker API (D1 + Web Crypto). Static UI is served from /public by the assets binding.
+// Chopanet — Cloudflare Worker API (D1 + Web Crypto). Static UI is served from /public by the assets binding.
 const J = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const E = (m, s = 400) => J({ error: m }, s);
 const te = new TextEncoder();
@@ -121,7 +121,7 @@ async function forgot({ env, body: b, ctx }) { // always 200: don't reveal which
     await run(env, 'INSERT INTO reset_tokens(user_id,token_hash,expires_at) VALUES(?,?,?)', u.id, await sha(t), Date.now() + 30 * 60000);
     const link = `${env.APP_URL}/login.html?reset=${t}`;
     if (env.RESEND_API_KEY) ctx.waitUntil(fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: env.MAIL_FROM || 'CHOPA TECH <onboarding@resend.dev>', to: u.email, subject: 'Reset your CHOPA TECH password', text: `Reset within 30 minutes:\n${link}` }) }));
+      body: JSON.stringify({ from: env.MAIL_FROM || 'Chopanet <onboarding@resend.dev>', to: u.email, subject: 'Reset your Chopanet password', text: `Reset within 30 minutes:\n${link}` }) }));
     else console.log('RESET LINK (no email provider set):', link);
   }
   return J({ ok: true });
@@ -142,6 +142,11 @@ async function dashboard({ env, user: { org } }) {
     routers: await n('SELECT COUNT(*) n FROM routers WHERE org_id=?'),
     routersOnline: await n(`SELECT COUNT(*) n FROM routers WHERE org_id=? AND status='online'`),
     packages: await n('SELECT COUNT(*) n FROM packages WHERE org_id=? AND active=1'),
+    business: (await first(env, 'SELECT name FROM orgs WHERE id=?', org)).name,
+    revenueYesterday: await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND date(paid_at)=date('now','-1 day')`),
+    salesToday: await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='paid' AND date(paid_at)=date('now')`),
+    pending: await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='pending'`),
+    vcount: Object.fromEntries((await all(env, 'SELECT status,COUNT(*) n FROM vouchers WHERE org_id=? GROUP BY status', org)).map(r => [r.status, r.n])),
     vouchersUnused: await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND status='unused'`),
     revenueToday: await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND date(paid_at)=date('now')`),
     revenueMonth: await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND paid_at>=date('now','start of month')`),
@@ -194,7 +199,8 @@ const listPay = async ({ env, user }) => J(await all(env, 'SELECT p.id,p.referen
 // public hotspot portal
 async function portalPk({ env, params }) {
   const r = await first(env, 'SELECT org_id,name FROM routers WHERE id=?', +params[0]); if (!r) return E('Unknown hotspot', 404);
-  return J({ hotspot: r.name, packages: await all(env, 'SELECT id,name,price,duration_minutes,data_mb FROM packages WHERE org_id=? AND active=1', r.org_id) });
+  const st = await getSet(env, r.org_id), org = await first(env, 'SELECT name FROM orgs WHERE id=?', r.org_id);
+  return J({ hotspot: r.name, brand: st.brand || org.name, welcome: st.welcome || '', color: st.color || '', pay_number: st.pay_number || '', pay_name: st.pay_name || '', pay_note: st.pay_note || '', packages: await all(env, 'SELECT id,name,price,duration_minutes,data_mb FROM packages WHERE org_id=? AND active=1', r.org_id) });
 }
 async function checkout({ env, body: b }) {
   const phone = phoneTZ(b?.phone); if (!phone) return E('Enter a valid Tanzanian mobile number');
@@ -231,6 +237,58 @@ async function activeR({ env, user, params }) {
   try { const a = await ros(env, r, 'GET', '/ip/hotspot/active'); return J(a.map(u => ({ user: u.user, address: u.address, uptime: u.uptime, bytesIn: +u['bytes-in'] || 0, bytesOut: +u['bytes-out'] || 0 }))); }
   catch (e) { return E('Router unreachable: ' + e.message, 502); }
 }
+
+// ---------- settings, profile, notifications, sync, reports ----------
+const SET = { brand: [1, 40], welcome: [0, 200], pay_number: [0, 20], pay_name: [0, 60], pay_note: [0, 300] };
+async function getSet(env, org) { const r = await first(env, 'SELECT json FROM settings WHERE org_id=?', org); try { return r ? JSON.parse(r.json) : {}; } catch { return {}; } }
+async function settingsGet({ env, user }) { const o = await first(env, 'SELECT name FROM orgs WHERE id=?', user.org); return J({ business: o.name, ...(await getSet(env, user.org)) }); }
+async function settingsPut({ env, user, body: b }) {
+  const next = await getSet(env, user.org);
+  for (const [k, [mn, mx]] of Object.entries(SET)) { if (b?.[k] === undefined) continue; const v = String(b[k]).trim(); if (v.length < mn || v.length > mx) return E(`Invalid ${k.replace('_', ' ')}`); next[k] = v; }
+  if (b?.color !== undefined) { if (!/^#[0-9a-fA-F]{6}$/.test(b.color)) return E('Invalid colour'); next.color = b.color; }
+  if (b?.business !== undefined) { const n = str(b.business, 1, 120); if (!n) return E('Invalid business name'); await run(env, 'UPDATE orgs SET name=? WHERE id=?', n, user.org); }
+  await run(env, 'INSERT INTO settings(org_id,json) VALUES(?,?) ON CONFLICT(org_id) DO UPDATE SET json=excluded.json', user.org, JSON.stringify(next));
+  return J({ ok: true });
+}
+async function profilePut({ env, user, body: b }) { const name = str(b?.name, 2, 80); if (!name) return E('Enter your name'); await run(env, 'UPDATE users SET name=? WHERE id=?', name, user.id); return J({ ok: true, name }); }
+async function changePw({ env, user, body: b }) {
+  if (typeof b?.password !== 'string' || b.password.length < 8) return E('New password must be at least 8 characters');
+  const u = await first(env, 'SELECT * FROM users WHERE id=?', user.id);
+  if (!(await checkPw(String(b.current || ''), u.password_hash))) return E('Current password is wrong', 403);
+  await run(env, 'UPDATE users SET password_hash=?,token_version=token_version+1 WHERE id=?', await hashPw(b.password), u.id);
+  return J({ token: await sign(env, await first(env, 'SELECT * FROM users WHERE id=?', u.id)) }); // other sessions are signed out
+}
+async function notifs({ env, user: { org } }) {
+  const out = [], n = async (sql) => (await first(env, sql, org)).n;
+  const pend = await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='pending' AND created_at<datetime('now','-10 minutes')`);
+  if (pend) out.push({ type: 'warn', text: `${pend} payment(s) pending for over 10 minutes`, go: 'tx' });
+  for (const r of await all(env, `SELECT name FROM routers WHERE org_id=? AND status='offline'`, org)) out.push({ type: 'bad', text: `Router ${r.name} is offline`, go: 'status' });
+  const np = await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND router_id IS NOT NULL AND pushed=0 AND status='unused'`);
+  if (np) out.push({ type: 'bad', text: `${np} voucher(s) were not delivered to the router`, go: 'vouchers' });
+  const low = await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND status='unused'`);
+  if (low < 10) out.push({ type: 'info', text: `Only ${low} unused voucher(s) left`, go: 'vouchers' });
+  return J(out);
+}
+async function syncV({ env, user }) { // pull real usage from the routers into voucher statuses
+  let updated = 0, failed = 0;
+  for (const r of await all(env, 'SELECT * FROM routers WHERE org_id=?', user.org)) {
+    const vs = await all(env, `SELECT * FROM vouchers WHERE org_id=? AND router_id=? AND pushed=1 AND status IN ('unused','active','used')`, user.org, r.id); if (!vs.length) continue;
+    try {
+      const users = new Map((await ros(env, r, 'GET', '/ip/hotspot/user')).map(u => [u.name, u])), act = new Set((await ros(env, r, 'GET', '/ip/hotspot/active')).map(a => a.user));
+      for (const v of vs) { const u = users.get(v.code); const st = !u ? 'expired' : act.has(v.code) ? 'active' : (u.uptime && u.uptime !== '0s') ? 'used' : 'unused';
+        if (st !== v.status) { await run(env, 'UPDATE vouchers SET status=? WHERE id=?', st, v.id); updated++; } }
+    } catch { failed++; }
+  }
+  return J({ updated, routersFailed: failed });
+}
+async function reports({ env, user: { org }, url }) {
+  const days = Math.min(Math.max(+url.searchParams.get('days') || 14, 1), 365), from = `-${days - 1} days`;
+  const tot = await first(env, `SELECT COALESCE(SUM(amount),0) revenue,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND date(paid_at)>=date('now',?)`, org, from);
+  return J({ days, ...tot,
+    byDay: await all(env, `SELECT date(paid_at) day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND date(paid_at)>=date('now',?) GROUP BY day ORDER BY day`, org, from),
+    byPlan: await all(env, `SELECT k.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN packages k ON k.id=p.package_id WHERE p.org_id=? AND p.status='paid' AND date(p.paid_at)>=date('now',?) GROUP BY k.id ORDER BY total DESC LIMIT 5`, org, from),
+    byRouter: await all(env, `SELECT r.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN routers r ON r.id=p.router_id WHERE p.org_id=? AND p.status='paid' AND date(p.paid_at)>=date('now',?) GROUP BY r.id ORDER BY total DESC LIMIT 5`, org, from) });
+}
 const ADM = ['owner', 'admin'], STAFF = ['owner', 'admin', 'manager', 'cashier'];
 const routes = [
   ['POST', /^\/api\/auth\/register$/, register], ['POST', /^\/api\/auth\/login$/, login],
@@ -241,6 +299,7 @@ const routes = [
   ['GET', /^\/api\/routers\/(\d+)\/active$/, activeR, [...ADM, 'technician', 'manager']], ['GET', /^\/api\/packages$/, listPk, true], ['POST', /^\/api\/packages$/, addPk, ADM], ['DELETE', /^\/api\/packages\/(\d+)$/, delPk, ADM],
   ['GET', /^\/api\/vouchers$/, listV, true], ['POST', /^\/api\/vouchers\/generate$/, genV, STAFF], ['POST', /^\/api\/vouchers\/(\d+)\/revoke$/, revokeV, STAFF],
   ['GET', /^\/api\/payments$/, listPay, STAFF],
+  ['GET', /^\/api\/settings$/, settingsGet, true], ['PUT', /^\/api\/settings$/, settingsPut, ADM], ['PUT', /^\/api\/profile$/, profilePut, true], ['POST', /^\/api\/auth\/change-password$/, changePw, true], ['GET', /^\/api\/notifications$/, notifs, true], ['POST', /^\/api\/vouchers\/sync$/, syncV, STAFF], ['GET', /^\/api\/reports$/, reports, STAFF],
   ['GET', /^\/api\/pay\/packages\/(\d+)$/, portalPk], ['POST', /^\/api\/pay\/checkout$/, checkout],
   ['GET', /^\/api\/pay\/status\/([A-Z0-9]+)$/, payStatus], ['POST', /^\/api\/pay\/webhook$/, webhook],
 ];

@@ -12,6 +12,6 @@ const Api = {
   register: (b) => req("/auth/register", "POST", b, false),
   forgot: (email) => req("/auth/forgot-password", "POST", { email }, false),
   reset: (token, password) => req("/auth/reset-password", "POST", { token, password }, false),
-  get: (p) => req(p), post: (p, b) => req(p, "POST", b), del: (p) => req(p, "DELETE"),
+  get: (p) => req(p), put: (p, b) => req(p, "PUT", b), post: (p, b) => req(p, "POST", b), del: (p) => req(p, "DELETE"),
   pub: { get: (p) => req(p, "GET", null, false), post: (p, b) => req(p, "POST", b, false) },
 };

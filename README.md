@@ -1,18 +1,18 @@
-# CHOPA TECH on Cloudflare Workers
+# Chopanet on Cloudflare Workers
 
 One Worker = API (D1 database) + static UI from `/public`.
 
 ## Deploy (5 steps)
 ```
 npm i -g wrangler && wrangler login
-wrangler d1 create chopa-tech            # paste the database_id into wrangler.toml
-wrangler d1 execute chopa-tech --remote --file=schema.sql
+wrangler d1 create chopanet            # paste the database_id into wrangler.toml
+wrangler d1 execute chopanet --remote --file=schema.sql
 wrangler secret put JWT_SECRET           # openssl rand -hex 48
 wrangler secret put ENC_KEY              # openssl rand -hex 32  (64 hex chars)
 wrangler secret put WEBHOOK_SECRET       # openssl rand -hex 24
 wrangler deploy
 ```
-Local test: `wrangler d1 execute chopa-tech --local --file=schema.sql && wrangler dev`
+Local test: `wrangler d1 execute chopanet --local --file=schema.sql && wrangler dev`
 
 ## Pages
 `login.html` (sign in / create account / forgot / reset) · `index.html` (dashboard) · `portal.html?r=ROUTER_ID` (customer pays and gets a voucher; link it from your hotspot login page).
