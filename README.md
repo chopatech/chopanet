@@ -44,6 +44,7 @@ Add a Cloudflare WAF rate-limit rule on `/api/auth/*` and `/api/pay/checkout`.
 
 ## Making customers land on the portal (MikroTik)
 1. Upload `mikrotik/login.html` to the router as `hotspot/login.html` (edit `ROUTER_ID`). It forwards every new WiFi user to `portal.html`, passing the router's login URL so the portal can log them in automatically after paying or entering a voucher.
-2. Hotspot server profile: enable login method **HTTP PAP** (and cookie/MAC if you want auto-reconnect).
-3. Walled garden (so the portal loads before login): `/ip hotspot walled-garden add dst-host=chopatech.com` (and `*.chopatech.com`).
-4. Free trial: create a package with price 0. It can be claimed once per phone number per 24h.
+2. In the Hotspot server profile, add **HTTP PAP** to the existing `login-by` methods (do not remove other methods you still use). This portal posts the voucher credentials to the router's login URL.
+3. In `mikrotik/login.html`, replace `ROUTER_ID` with the numeric router ID shown in the ChopaNet dashboard/API.
+4. Walled garden (so the portal loads before login): `/ip hotspot walled-garden add dst-host=chopatech.com` (and `*.chopatech.com`).
+5. Free trial: create a package with price 0. It can be claimed once per phone number per 24h.

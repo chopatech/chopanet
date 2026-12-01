@@ -90,8 +90,29 @@ const isCode = (s) => /^[A-HJ-NP-Z2-9]{8}$/.test(s);
 
 function connect(code) {
   if (!loginUrl) { msg("Fungua ukurasa huu ukiwa umeunganishwa kwenye WiFi, kisha ujaribu tena.", "err"); return false; }
-  const u = new URL(loginUrl); u.searchParams.set("username", code); u.searchParams.set("password", code); if (dst) u.searchParams.set("dst", dst);
-  location.href = u.toString(); return true;
+
+  // MikroTik Hotspot authentication is submitted as an HTTP POST.
+  // Do not put voucher credentials in the URL/query string.
+  const form = document.createElement("form");
+  form.method = "POST";
+  form.action = loginUrl.href;
+  form.autocomplete = "off";
+
+  const add = (name, value) => {
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    form.appendChild(input);
+  };
+
+  add("username", code);
+  add("password", code);
+  if (dst) add("dst", dst);
+
+  document.body.appendChild(form);
+  form.submit();
+  return true;
 }
 const saved = () => { try { return JSON.parse(localStorage.getItem("chopa_last") || "null"); } catch { return null; } };
 const save = (phone, code) => { try { localStorage.setItem("chopa_last", JSON.stringify({ phone: phone.replace(/\D/g, "").slice(-9), code })); } catch {} };
