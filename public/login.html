@@ -1,11 +1,9 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CHOPA TECH — Sign in</title><link rel="stylesheet" href="css/style.css"></head><body>
-<div class="auth">
-  <div class="hero"><div class="logo"><i>CT</i> CHOPA TECH</div>
-    <div><h2>Sell WiFi. Get paid. Stay in control.</h2><p>Vouchers, MikroTik routers and mobile-money payments in one simple dashboard.</p></div>
-    <ul><li>Customers pay by phone and get online in seconds</li><li>Vouchers go straight to your router</li><li>Works on your phone, from anywhere</li></ul></div>
-  <div class="panel"><div class="box">
-    <h1 id="title">Welcome back</h1><p class="lead" id="lead">Sign in to your dashboard.</p>
+<title>CHOPA TECH — Admin Portal</title><meta name="theme-color" content="#0284c7"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="stylesheet" href="css/style.css"></head><body>
+<div class="marquee"><span>✨ Karibu CHOPA TECH — simamia vouchers, router na malipo kwa urahisi &nbsp;•&nbsp; 🚀 Fast, secure &amp; automated hotspot billing &nbsp;••&nbsp; ✨ Karibu CHOPA TECH — simamia vouchers, router na malipo kwa urahisi &nbsp;•&nbsp; 🚀 Fast, secure &amp; automated hotspot billing</span></div>
+<header class="bar"><div class="logo"><i>CT</i> CHOPA TECH</div><button class="link" id="reg">Register</button></header>
+<div class="auth"><div class="panel"><div class="box card">
+    <h1 id="title">Admin Portal</h1><p class="lead" id="lead">Enter your account details.</p>
     <div class="tabs" id="tabs"><button data-v="in" class="on">Sign in</button><button data-v="up">Create account</button></div>
     <div class="err" id="err"></div>
     <form id="fIn"><div class="field"><label>Email</label><input id="iu" type="email" required autocomplete="username" placeholder="you@example.com"></div>
@@ -18,16 +16,16 @@
     <form id="fFg" hidden><div class="field"><label>Email</label><input id="fe" type="email" required></div><button class="btn block">Send reset link</button>
       <p style="text-align:center"><button type="button" class="link" id="back">Back to sign in</button></p></form>
     <form id="fRs" hidden><div class="field"><label>New password</label><input id="rp" type="password" minlength="8" required></div><button class="btn block">Save new password</button></form>
-  </div></div></div>
-<script src="js/api.js"></script>
+  <p class="foot">© 2026 CHOPA TECH</p></div></div></div>
+<script src="js/pwa.js"></script><script src="js/api.js"></script>
 <script>
 const $ = (i) => document.getElementById(i), forms = { in: "fIn", up: "fUp", fg: "fFg", rs: "fRs" };
 if (localStorage.getItem("chopa_token")) location.href = "index.html";
 function show(v) { for (const [k, id] of Object.entries(forms)) $(id).hidden = k !== v; $("tabs").hidden = v === "fg" || v === "rs"; $("err").style.display = "none";
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
-  $("title").textContent = { in: "Welcome back", up: "Create your account", fg: "Reset password", rs: "Choose a new password" }[v];
-  $("lead").textContent = { in: "Sign in to your dashboard.", up: "Set up in about 2 minutes.", fg: "We'll email you a link that lasts 30 minutes.", rs: "Use at least 8 characters." }[v]; }
-document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => show(b.dataset.v));
+  $("title").textContent = { in: "Admin Portal", up: "Create your account", fg: "Reset password", rs: "Choose a new password" }[v];
+  $("lead").textContent = { in: "Enter your account details.", up: "Set up in about 2 minutes.", fg: "We'll email you a link that lasts 30 minutes.", rs: "Use at least 8 characters." }[v]; }
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => show(b.dataset.v)); $("reg").onclick = () => show("up");
 $("toForgot").onclick = () => show("fg"); $("back").onclick = () => show("in");
 const reset = new URLSearchParams(location.search).get("reset"); if (reset) show("rs");
 function msg(t, good) { const e = $("err"); e.textContent = t; e.className = "err" + (good ? " ok" : ""); e.style.display = "block"; }
