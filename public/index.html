@@ -1,84 +1,130 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CHOPA TECH</title><meta name="theme-color" content="#0284c7"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="stylesheet" href="css/style.css"></head><body>
-<div class="marquee noprint"><span>✨ Karibu CHOPA TECH — simamia vouchers, router na malipo kwa urahisi &nbsp;•&nbsp; 🚀 Fast, secure &amp; automated hotspot billing &nbsp;••&nbsp; ✨ Karibu CHOPA TECH — simamia vouchers, router na malipo kwa urahisi</span></div><div class="app"><nav class="side" id="side"></nav><main id="main"></main></div><div id="layer"></div>
+<title>CHOPA TECH — Dashboard</title><meta name="theme-color" content="#2563eb"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="css/style.css">
+<style>
+:root{--brand:#2563eb;--brand2:#1d4ed8;--soft:#eff4ff}@media(prefers-color-scheme:dark){:root{--soft:#16233d}}
+body{background:var(--bg)}
+.hd{position:sticky;top:0;z-index:30;height:64px;background:linear-gradient(90deg,#1d4ed8,#2563eb 60%,#3b82f6);color:#fff;display:flex;align-items:center;gap:14px;padding:0 18px;box-shadow:0 4px 18px #2563eb44}
+.hd .logo{color:#fff;font-size:18px}.hd .logo i{background:#fff;color:#2563eb}.hd .sp{flex:1}.ib{background:#ffffff1f;border:0;color:#fff;width:40px;height:40px;border-radius:12px;font-size:18px;cursor:pointer;position:relative}.ib:hover{background:#ffffff38}
+.ib b{position:absolute;top:-4px;right:-4px;background:#ef4444;font-size:10px;border-radius:99px;padding:1px 5px}.hi{font-weight:600;font-size:14px}
+.shell{display:grid;grid-template-columns:256px 1fr;min-height:calc(100vh - 64px)}
+.sb{background:var(--card);border-right:1px solid var(--line);padding:14px 12px;position:sticky;top:64px;height:calc(100vh - 64px);overflow:auto}
+.ni{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;margin-bottom:3px;border:0;border-radius:12px;background:none;color:var(--ink);font:inherit;font-weight:500;cursor:pointer;text-align:left;transition:.15s}
+.ni:hover{background:var(--soft)}.ni.on{background:var(--soft);color:var(--brand);font-weight:700;box-shadow:inset 3px 0 0 var(--brand)}.ni em{font-style:normal;width:22px;text-align:center}
+.ni u{margin-left:auto;text-decoration:none;font-size:10px;font-weight:800;padding:2px 7px;border-radius:99px;background:#dcfce7;color:#166534}.ni u.s{background:#e0e7ff;color:#3730a3}.sec{font-size:11px;font-weight:800;letter-spacing:.08em;color:var(--mut);margin:14px 10px 6px}
+main{padding:26px;max-width:1240px;width:100%;margin:auto}
+.ph{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 24px;margin-bottom:18px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;box-shadow:var(--sh)}.ph h1{font-size:24px}.ph p{margin:2px 0 0;color:var(--mut)}
+.gs{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin-bottom:18px}
+.gc{border-radius:18px;color:#fff;padding:20px;position:relative;overflow:hidden;box-shadow:0 10px 24px #0002}.gc:after{content:"";position:absolute;right:-30px;top:-30px;width:110px;height:110px;border-radius:50%;background:#ffffff18}
+.gc small{font-weight:700;letter-spacing:.08em;text-transform:uppercase;opacity:.85;font-size:11px}.gc b{display:block;font-size:30px;margin:6px 0 4px;letter-spacing:-.02em}.gc span{font-size:12px;opacity:.85}
+.g1{background:linear-gradient(135deg,#3730a3,#6366f1)}.g2{background:linear-gradient(135deg,#c2410c,#f59e0b)}.g3{background:linear-gradient(135deg,#047857,#10b981)}.g4{background:linear-gradient(135deg,#0369a1,#0ea5e9)}.g5{background:linear-gradient(135deg,#be123c,#fb7185)}
+.cols{display:grid;gap:18px;grid-template-columns:340px 1fr;align-items:start}.fc{display:flex;flex-direction:column;gap:6px}
+.sc{display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--sh)}.sc i{font-style:normal;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--soft);font-size:20px}.sc small{color:var(--mut);display:block}.sc b{font-size:22px}
+.rc{border-radius:18px;overflow:hidden;background:var(--card);border:1px solid var(--line);box-shadow:var(--sh)}.rc .t{background:linear-gradient(90deg,#334155,#475569);color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;font-weight:700}.rc .b{padding:18px}
+.kv{display:flex;justify-content:space-between;padding:5px 0;font-size:14px;color:var(--mut)}.kv b{color:var(--ink)}
+.search{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}.search>*{flex:1;min-width:150px}.search select{max-width:200px}
+.tabbar{display:none}.pill.expired{background:#fee2e2;color:#991b1b}.pill.used{background:#e0e7ff;color:#3730a3}
+@media(max-width:900px){.shell{grid-template-columns:1fr}.sb{position:fixed;left:0;top:64px;width:270px;z-index:25;transform:translateX(-100%);transition:.2s;box-shadow:var(--sh)}.sb.open{transform:none}.cols{grid-template-columns:1fr}main{padding:14px}.hi{display:none}}
+</style></head><body>
+<header class="hd"><button class="ib" id="burger">☰</button><div class="logo"><i>CT</i> CHOPA TECH</div><div class="sp"></div><span class="hi" id="hi"></span><button class="ib" id="bell" title="Notifications">🔔<b id="bn" hidden></b></button><button class="ib" id="out" title="Sign out">⏻</button></header>
+<div class="shell"><nav class="sb" id="sb"></nav><main id="main"></main></div><div id="layer"></div>
 <script src="js/pwa.js"></script><script src="js/api.js"></script>
 <script>
 if (!localStorage.getItem("chopa_token")) location.href = "login.html";
 const $ = (s) => document.querySelector(s), esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const tzs = (n) => "TSh " + Number(n || 0).toLocaleString("en-US");
+const tzs = (n) => "TSh " + Number(n || 0).toLocaleString("en-US"), sum = (a, f) => a.reduce((x, y) => x + f(y), 0);
 const dur = (m) => m >= 1440 ? m / 1440 + " day" + (m >= 2880 ? "s" : "") : m >= 60 ? m / 60 + " hr" : m + " min";
+const mb = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : (b / 1e6).toFixed(1) + " MB";
 const user = JSON.parse(localStorage.getItem("chopa_user") || "{}");
-const TABS = [["home", "🏠", "Overview"], ["vouchers", "🎫", "Vouchers"], ["packages", "📦", "Packages"], ["routers", "📡", "Routers"], ["payments", "💰", "Payments"]];
-let tab = location.hash.slice(1) || "home";
-function toast(t) { const e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 2500); }
-function side() { $("#side").innerHTML = `<div class="logo"><i>CT</i> CHOPA TECH</div>` + TABS.map(([k, i, l]) => `<button class="nav ${k === tab ? "on" : ""}" data-t="${k}">${i}<span>${l}</span></button>`).join("") +
-  `<div class="grow"></div><button class="nav" id="out">🚪<span>Sign out</span></button>`;
-  document.querySelectorAll("[data-t]").forEach(b => b.onclick = () => go(b.dataset.t)); $("#out").onclick = () => { localStorage.clear(); location.href = "login.html"; }; }
-function go(t) { tab = t; location.hash = t; side(); render(); }
+$("#hi").textContent = "Welcome, " + (user.name || "");
+const NAV = [["home", "🏠", "Dashboard"], ["sms", "💬", "SMS Messages", "s"], ["users", "👥", "End Users"], ["plans", "📋", "Plans"], ["tx", "💳", "Transactions"], ["inv", "🧾", "Invoices", "s"],
+  ["sessions", "📶", "Sessions"], ["vouchers", "🎫", "Vouchers"], ["status", "🖧", "Routers Status"], ["rm", "🖥️", "Router Manager"], ["setup", "🪄", "Smart Router Setup", "s"], ["radius", "🗄️", "RADIUS", "s"],
+  ["reports", "📈", "Business Reports"], ["paycfg", "💵", "Payment Settings", "s"], ["gw", "🏦", "Payment Gateways", "s"], ["design", "🎨", "Portal Designer", "s"], ["upgrade", "👑", "Upgrade Plan", "s"], ["maint", "🛠️", "Maintenance", "s"], ["profile", "⚙️", "Profile Settings"]];
+const SOON = { sms: ["SMS Messages", "Send SMS to customers, bulk campaigns, templates and a phone book."], inv: ["Invoices", "Subscription invoices and downloadable receipts."], setup: ["Smart Router Setup", "One-click MikroTik script generator for hotspot, profiles and API access."],
+  radius: ["RADIUS", "Accurate usage accounting and live RADIUS sessions."], paycfg: ["Payment Settings", "Payment number and instructions shown on the customer portal."], gw: ["Payment Gateways", "Connect your mobile-money aggregator (ClickPesa, Selcom, AzamPay…)."],
+  design: ["Portal Designer", "Customise colours, fonts, logo and welcome text of the customer portal with live preview."], upgrade: ["Upgrade Plan", "Voucher credits, router limits and subscription billing."], maint: ["Maintenance", "Backups, video guides and security monitor."] };
+let tab = location.hash.slice(1) || "home", C = {};
+function toast(t) { const e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 2600); }
+function side() { $("#sb").innerHTML = NAV.map(([k, i, l, s]) => `<button class="ni ${k === tab ? "on" : ""}" data-t="${k}"><em>${i}</em>${l}${s ? (SOON[k] ? "<u class='s'>SOON</u>" : "") : ""}</button>`).join("");
+  document.querySelectorAll("[data-t]").forEach(b => b.onclick = () => go(b.dataset.t)); }
+function go(t) { tab = t; location.hash = t; side(); $("#sb").classList.remove("open"); render(); }
+$("#burger").onclick = () => $("#sb").classList.toggle("open"); $("#out").onclick = () => { localStorage.clear(); location.href = "login.html"; };
 function modal(title, html, onSave, label = "Save") {
   $("#layer").innerHTML = `<div class="modal"><div class="card"><h3 style="margin-bottom:14px">${title}</h3><div class="err" id="me"></div><form id="mf">${html}<div class="row" style="margin-top:6px"><button type="button" class="btn ghost" id="mc">Cancel</button><button class="btn">${label}</button></div></form></div></div>`;
   $("#mc").onclick = () => $("#layer").innerHTML = "";
   $("#mf").onsubmit = async (e) => { e.preventDefault(); const b = e.submitter; b.disabled = true; try { await onSave(Object.fromEntries(new FormData(e.target))); $("#layer").innerHTML = ""; render(); } catch (x) { $("#me").textContent = x.message; $("#me").style.display = "block"; b.disabled = false; } };
 }
-const head = (t, btn) => `<div class="top"><h1>${t}</h1>${btn || ""}</div>`;
-const empty = (t) => `<div class="empty">${t}</div>`;
+const F = (l, n, a = "") => `<div class="field"><label>${l}</label><input name="${n}" ${a}></div>`;
+const PH = (t, p, btn = "") => `<div class="ph"><div><h1>${t}</h1><p>${p}</p></div><div class="row" style="flex:0">${btn}</div></div>`;
+const GC = (c, l, v, s) => `<div class="gc ${c}"><small>${l}</small><b>${v}</b><span>${s || "&nbsp;"}</span></div>`;
+const SC = (i, l, v) => `<div class="sc"><i>${i}</i><div><small>${l}</small><b>${v}</b></div></div>`;
+const EM = (t) => `<div class="empty">${t}</div>`;
+const pay = async () => C.pay = await Api.get("/payments"), vch = async () => C.v = await Api.get("/vouchers"), rts = async () => C.r = await Api.get("/routers"), pks = async () => C.p = await Api.get("/packages");
+const chart = (d) => { const m = Math.max(1, ...d.map(x => x.total)); return d.length ? `<div class="chart">${d.map(x => `<div style="height:${Math.max(3, x.total / m * 100)}%" data-t="${x.day}: ${tzs(x.total)}"></div>`).join("")}</div>` : EM("No sales yet."); };
 const V = {
   async home() {
-    const d = await Api.get("/dashboard"), max = Math.max(1, ...d.salesByDay.map(x => x.total));
-    const steps = [[d.routers > 0, "Connect your MikroTik router", "routers"], [d.packages > 0, "Create a package (e.g. 1 hour for TSh 500)", "packages"], [d.vouchersUnused > 0 || d.revenueMonth > 0, "Generate your first vouchers", "vouchers"]];
-    return head(`Hello ${esc((user.name || "").split(" ")[0])} 👋`) +
-      `<div class="grid"><div class="card stat"><small>Today</small><b>${tzs(d.revenueToday)}</b></div><div class="card stat"><small>This month</small><b>${tzs(d.revenueMonth)}</b></div>
-       <div class="card stat"><small>Routers online</small><b>${d.routersOnline}/${d.routers}</b></div><div class="card stat"><small>Unused vouchers</small><b>${d.vouchersUnused}</b></div></div>` +
-      (steps.every(s => s[0]) ? "" : `<div class="card" style="margin-bottom:16px"><h3 style="margin-bottom:12px">Get started</h3><div class="steps">${steps.map((s, i) => `<div class="step ${s[0] ? "done" : ""}"><div class="n">${s[0] ? "✓" : i + 1}</div><span>${s[1]}</span>${s[0] ? "" : `<button class="btn sm" data-go="${s[2]}">Start</button>`}</div>`).join("")}</div></div>`) +
-      `<div class="card"><h3>Sales — last 14 days</h3>${d.salesByDay.length ? `<div class="chart">${d.salesByDay.map(x => `<div style="height:${Math.max(3, x.total / max * 100)}%" data-t="${x.day}: ${tzs(x.total)}"></div>`).join("")}</div>` : empty("No sales yet. Share your hotspot payment page to start selling.")}</div>`;
+    const [d] = await Promise.all([Api.get("/dashboard"), vch()]); const v = C.v, n = (s) => v.filter(x => x.status === s).length;
+    $("#bn").hidden = !d.vouchersUnused && true;
+    const steps = [[d.routers > 0, "Connect your MikroTik router", "rm"], [d.packages > 0, "Create a plan (e.g. 1 hour — TSh 500)", "plans"], [v.length > 0, "Generate your first vouchers", "vouchers"]];
+    return `<div class="ph"><div><h1>${esc(user.name)} ✨</h1><p>Habari za asubuhi 👋 — here's your business today</p></div><span class="pill online">Online</span></div>
+    <div class="gs">${GC("g1", "Today", tzs(d.revenueToday), "Mauzo ya leo")}${GC("g3", "This month", tzs(d.revenueMonth), "Mapato ya mwezi huu")}${GC("g4", "Routers online", d.routersOnline + " / " + d.routers, "MikroTik")}${GC("g2", "Unused vouchers", d.vouchersUnused, "Ready to sell")}</div>
+    ${steps.every(s => s[0]) ? "" : `<div class="card" style="margin-bottom:18px"><h3 style="margin-bottom:12px">Get started</h3><div class="steps">${steps.map((s, i) => `<div class="step ${s[0] ? "done" : ""}"><div class="n">${s[0] ? "✓" : i + 1}</div><span>${s[1]}</span>${s[0] ? "" : `<button class="btn sm" data-go="${s[2]}">Start</button>`}</div>`).join("")}</div></div>`}
+    <div class="card" style="margin-bottom:18px"><div class="row" style="align-items:center"><h3>Voucher statistics</h3><button class="btn" id="gen" style="flex:0;white-space:nowrap">+ Generate vouchers</button></div>
+    <div class="gs" style="margin:14px 0 0">${SC("🎫", "Total", v.length)}${SC("✅", "Active / unused", n("unused") + n("active"))}${SC("👤", "Used", n("used"))}${SC("⛔", "Expired / revoked", n("expired") + n("revoked"))}</div></div>
+    <div class="card"><h3>Sales — last 14 days</h3>${chart(d.salesByDay)}</div>`;
   },
-  async vouchers() {
-    const [v, p, r] = await Promise.all([Api.get("/vouchers"), Api.get("/packages"), Api.get("/routers")]);
-    window._v = { p, r };
-    return head("Vouchers", `<div class="row noprint" style="flex:0"><button class="btn ghost" id="copy">Copy unused codes</button><button class="btn" id="gen">+ Generate</button></div>`) +
-      `<div class="card tw">${v.length ? `<table><tr><th>Code</th><th>Package</th><th>Status</th><th>Router</th><th></th></tr>${v.map(x => `<tr><td><code>${x.code}</code></td><td>${esc(x.package)}</td>
-      <td><span class="pill ${x.status}">${x.status}</span>${x.router_id && !x.pushed ? ` <span class="pill failed" title="${esc(x.push_error)}">not on router</span>` : ""}</td><td>${x.router_id ? "✓" : "—"}</td>
-      <td>${x.status === "unused" ? `<button class="btn danger sm" data-rv="${x.id}">Revoke</button>` : ""}</td></tr>`).join("")}</table>` : empty("No vouchers yet. Tap “Generate” to make some.")}</div>`;
-  },
-  async packages() {
-    const p = await Api.get("/packages");
-    return head("Packages", `<button class="btn" id="addp">+ New package</button>`) + `<div class="grid">${p.map(x => `<div class="card"><h3>${esc(x.name)}</h3><b style="font-size:26px">${tzs(x.price)}</b>
-      <p style="color:var(--mut)">${dur(x.duration_minutes)}${x.data_mb ? " · " + x.data_mb + " MB" : " · unlimited data"}<br>Profile: ${esc(x.profile)}</p><button class="btn danger sm" data-dp="${x.id}">Remove</button></div>`).join("") || empty("No packages yet. Create one, like “1 Hour — TSh 500”.")}</div>`;
-  },
-  async routers() {
-    const r = await Api.get("/routers");
-    return head("Routers", `<button class="btn" id="addr">+ Add router</button>`) + `<div class="card tw">${r.length ? `<table><tr><th>Name</th><th>Address</th><th>Status</th><th></th></tr>${r.map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.host)}:${x.port}</td><td><span class="pill ${x.status}">${x.status}</span></td>
-      <td><button class="btn ghost sm" data-tr="${x.id}">Test</button> <button class="btn danger sm" data-dr="${x.id}">Delete</button></td></tr>`).join("")}</table>
-      <p style="color:var(--mut);font-size:13px">Customer payment page for a router: <code>${location.origin}/portal.html?r=ROUTER_ID</code> (IDs: ${r.map(x => x.name + " = " + x.id).map(esc).join(", ")})</p>` : empty("No routers yet. Add your MikroTik to start sending vouchers to it.")}</div>`;
-  },
-  async payments() {
-    const p = await Api.get("/payments");
-    return head("Payments") + `<div class="card tw">${p.length ? `<table><tr><th>When</th><th>Phone</th><th>Package</th><th>Amount</th><th>Status</th></tr>${p.map(x => `<tr><td>${esc(x.created_at)}</td><td>${esc(x.phone)}</td><td>${esc(x.package)}</td><td>${tzs(x.amount)}</td><td><span class="pill ${x.status}">${x.status}</span></td></tr>`).join("")}</table>` : empty("No payments yet.")}</div>`;
-  },
+  async users() { await pay(); const m = {}; C.pay.filter(p => p.status === "paid").forEach(p => { const u = m[p.phone] ||= { phone: p.phone, n: 0, t: 0, last: p.created_at }; u.n++; u.t += p.amount; });
+    const u = Object.values(m).sort((a, b) => b.t - a.t);
+    return PH("End Users", "Your internet customers, grouped by phone number", `<div><small style="color:var(--mut)">Customers</small><br><b style="font-size:22px">${u.length}</b></div>`) +
+      `<div class="card tw">${u.length ? `<table><tr><th>Phone</th><th>Purchases</th><th>Total spent</th><th>Last purchase</th></tr>${u.map(x => `<tr><td><b>${esc(x.phone)}</b></td><td>${x.n}</td><td>${tzs(x.t)}</td><td>${esc(x.last)}</td></tr>`).join("")}</table>` : EM("No customers yet — they appear after their first payment.")}</div>`; },
+  async plans() { await pks(); return PH("Plans Management", "Create and manage your internet service plans", `<button class="btn" id="addp">+ New plan</button>`) +
+    `<div class="gs">${C.p.map(x => `<div class="rc"><div class="b"><div class="row" style="align-items:center"><h3>${esc(x.name)}</h3><span class="pill active" style="flex:0">Active</span></div><b style="font-size:28px;color:var(--brand)">${tzs(x.price)}</b>
+      <div class="kv"><span>Duration</span><b>${dur(x.duration_minutes)}</b></div><div class="kv"><span>Data quota</span><b>${x.data_mb ? x.data_mb + " MB" : "∞ Unlimited"}</b></div><div class="kv"><span>Hotspot profile</span><b>${esc(x.profile)}</b></div>
+      <button class="btn danger sm" style="margin-top:8px" data-dp="${x.id}">Delete</button></div></div>`).join("") || EM("No plans yet. Create one like “1 Hour — TSh 500”.")}</div>`; },
+  async tx() { await pay(); const p = C.pay, ok = p.filter(x => x.status === "paid");
+    return PH("Transaction Management", "Approve and review payment transactions") + `<div class="gs">${GC("g3", "Collected", tzs(sum(ok, x => x.amount)), ok.length + " paid")}${GC("g2", "Pending", p.filter(x => x.status === "pending").length, "Awaiting confirmation")}${GC("g5", "Failed", p.filter(x => x.status === "failed").length, "Not completed")}${GC("g1", "All transactions", p.length, "Last 200")}</div>
+    <div class="card"><div class="search"><input id="q" placeholder="Search phone, plan or reference…"><select id="st"><option value="">All status</option><option>paid</option><option>pending</option><option>failed</option></select></div><div class="tw" id="tb"></div></div>`; },
+  async vouchers() { await Promise.all([vch(), pks(), rts()]); const v = C.v, n = (s) => v.filter(x => x.status === s).length;
+    return PH("Voucher Management", "Generate and manage WiFi vouchers for your customers", `<button class="btn ghost" id="copy">Copy unused</button><button class="btn ghost" id="print">Print</button>`) +
+    `<div class="gs">${SC("🎫", "Total", v.length)}${SC("✅", "Unused", n("unused"))}${SC("👤", "Used", n("used") + n("active"))}${SC("⛔", "Expired / revoked", n("expired") + n("revoked"))}</div>
+    <div class="cols"><div class="card"><h3 style="margin-bottom:12px">Generate new voucher</h3><form id="gf"><div class="field"><label>Router</label><select name="router_id"><option value="">None (codes only)</option>${C.r.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select></div>
+      <div class="field"><label>Plan</label><select name="package_id" required><option value="">Choose a plan…</option>${C.p.map(x => `<option value="${x.id}">${esc(x.name)} — ${tzs(x.price)}</option>`).join("")}</select></div>${F("How many (1–100)", "count", 'type="number" min="1" max="100" value="10"')}<button class="btn block">Generate</button></form></div>
+    <div class="card"><div class="search"><input id="q" placeholder="Search code or plan…"></div><div class="tw" id="tb"></div></div></div>`; },
+  async sessions() { await rts(); const r = C.r;
+    return PH("Sessions Management", "Live hotspot users, straight from your router", `<select id="rs" style="min-width:200px">${r.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select><button class="btn" id="go">Refresh</button>`) + `<div class="card tw" id="tb">${r.length ? EM("Loading…") : EM("Add a router first.")}</div>`; },
+  async status() { await rts(); return PH("Routers Status", "Overview of all your routers", `<button class="btn" data-go="rm">Manage routers</button>`) + `<div class="gs" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">${C.r.map(x => `<div class="rc"><div class="t">${esc(x.name)}<span class="pill ${x.status}">${x.status}</span></div><div class="b">
+    <div class="kv"><span>Address</span><b>${esc(x.host)}</b></div><div class="kv"><span>HTTPS port</span><b>${x.port}</b></div><div class="kv"><span>API user</span><b>${esc(x.username)}</b></div><div class="kv"><span>Last seen</span><b>${esc(x.last_seen || "—")}</b></div>
+    <div class="row" style="margin-top:12px"><button class="btn ghost sm" data-tr="${x.id}">Test connection</button><button class="btn sm" data-ses="${x.id}">Sessions</button></div></div></div>`).join("") || EM("No routers yet.")}</div>`; },
+  async rm() { await rts(); return PH("Router Manager", "Add and configure your MikroTik routers", `<button class="btn" id="addr">+ Add router</button>`) + `<div class="card tw">${C.r.length ? `<table><tr><th>Name</th><th>Address</th><th>Status</th><th>Portal ID</th><th></th></tr>${C.r.map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.host)}:${x.port}</td><td><span class="pill ${x.status}">${x.status}</span></td>
+    <td><button class="btn ghost sm" data-cp="${x.id}">Copy portal link</button></td><td><button class="btn ghost sm" data-tr="${x.id}">Test</button> <button class="btn danger sm" data-dr="${x.id}">Delete</button></td></tr>`).join("")}</table>` : EM("No routers yet. Add your MikroTik to start.")}</div>`; },
+  async reports() { const [d] = await Promise.all([Api.get("/dashboard"), pay()]); const ok = C.pay.filter(x => x.status === "paid"), t = sum(ok, x => x.amount), s = d.salesByDay;
+    return PH("Business Reports", "Mauzo na takwimu za biashara") + `<div class="gs">${GC("g1", "This month", tzs(d.revenueMonth))}${GC("g3", "Today", tzs(d.revenueToday))}${GC("g2", "Paid sales", ok.length, "Recent 200")}${GC("g4", "Avg. sale", tzs(ok.length ? Math.round(t / ok.length) : 0))}</div><div class="card"><h3>Sales trend (14 days)</h3>${chart(s)}</div>`; },
+  async profile() { return PH("Profile Settings", "Your account details") + `<div class="gs"><div class="gc g1" style="grid-column:1/-1"><small>${esc(user.role)}</small><b>${esc(user.name)}</b><span>${esc(user.email)}</span></div></div><div class="card"><p style="margin:0;color:var(--mut)">Password change and business profile editing are planned next. Use “Forgot password” on the login page to reset your password meanwhile.</p></div>`; },
 };
-const F = (l, n, a = "") => `<div class="field"><label>${l}</label><input name="${n}" ${a}></div>`;
 async function render() {
-  const m = $("#main"); m.innerHTML = `<div class="empty">Loading…</div>`;
-  try { m.innerHTML = await V[tab](); } catch (e) { m.innerHTML = `<div class="err" style="display:block">${esc(e.message)}</div>`; return; }
-  const on = (s, f) => document.querySelectorAll(s).forEach(f);
-  on("[data-go]", b => b.onclick = () => go(b.dataset.go));
-  const act = async (fn, ok) => { try { await fn(); if (ok) toast(ok); render(); } catch (e) { toast(e.message); } };
-  on("[data-rv]", b => b.onclick = () => confirm("Revoke this voucher?") && act(() => Api.post(`/vouchers/${b.dataset.rv}/revoke`), "Voucher revoked"));
-  on("[data-dp]", b => b.onclick = () => confirm("Remove this package?") && act(() => Api.del(`/packages/${b.dataset.dp}`)));
+  const m = $("#main"); m.innerHTML = EM("Loading…");
+  try { m.innerHTML = SOON[tab] ? PH(SOON[tab][0], SOON[tab][1]) + `<div class="card empty"><div style="font-size:42px">🚧</div><h3>Coming soon</h3><p>This module is part of the plan and needs its own backend work. Everything else on the left already works end-to-end.</p></div>` : await V[tab](); }
+  catch (e) { m.innerHTML = `<div class="err" style="display:block">${esc(e.message)}</div>`; return; }
+  const on = (s, f) => document.querySelectorAll(s).forEach(f), act = async (fn, ok) => { try { await fn(); if (ok) toast(ok); render(); } catch (e) { toast(e.message); } };
+  on("[data-go]", b => b.onclick = () => go(b.dataset.go)); if ($("#gen")) $("#gen").onclick = () => go("vouchers");
+  on("[data-dp]", b => b.onclick = () => confirm("Delete this plan?") && act(() => Api.del(`/packages/${b.dataset.dp}`)));
   on("[data-dr]", b => b.onclick = () => confirm("Delete this router?") && act(() => Api.del(`/routers/${b.dataset.dr}`)));
   on("[data-tr]", b => b.onclick = () => act(async () => { const r = await Api.post(`/routers/${b.dataset.tr}/test`); toast(`Online · ${r.board} v${r.version}`); }));
-  if (tab === "vouchers") {
-    $("#gen").onclick = () => modal("Generate vouchers", `<div class="field"><label>Package</label><select name="package_id">${_v.p.map(x => `<option value="${x.id}">${esc(x.name)} — ${tzs(x.price)}</option>`).join("")}</select></div>
-      <div class="field"><label>Send to router</label><select name="router_id"><option value="">None (just make codes)</option>${_v.r.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select></div>${F("How many (1–100)", "count", 'type="number" min="1" max="100" value="10"')}`,
-      (f) => Api.post("/vouchers/generate", { package_id: +f.package_id, router_id: f.router_id ? +f.router_id : null, count: +f.count }), "Generate");
-    $("#copy").onclick = async () => { const v = (await Api.get("/vouchers")).filter(x => x.status === "unused").map(x => x.code).join("\n"); await navigator.clipboard.writeText(v); toast("Codes copied"); };
-  }
-  if (tab === "packages") $("#addp").onclick = () => modal("New package", F("Name", "name", 'required placeholder="1 Hour"') + F("Price (TSh)", "price", 'type="number" min="0" required placeholder="500"') +
-    F("Duration (minutes)", "duration_minutes", 'type="number" min="1" required placeholder="60"') + F("Data limit in MB (optional)", "data_mb", 'type="number" min="1"') + F("MikroTik hotspot profile", "profile", 'value="default"'),
+  on("[data-ses]", b => b.onclick = () => { tab = "sessions"; location.hash = "sessions"; side(); render(); });
+  on("[data-cp]", b => b.onclick = async () => { await navigator.clipboard.writeText(`${location.origin}/portal.html?r=${b.dataset.cp}`); toast("Portal link copied"); });
+  const rows = { tx: () => { const q = $("#q").value.toLowerCase(), s = $("#st").value, r = C.pay.filter(x => (!s || x.status === s) && (x.phone + x.package + x.reference).toLowerCase().includes(q));
+      $("#tb").innerHTML = r.length ? `<table><tr><th>Phone</th><th>Plan</th><th>Amount</th><th>Reference</th><th>Status</th><th>Date</th></tr>${r.map(x => `<tr><td><b>${esc(x.phone)}</b></td><td>${esc(x.package)}</td><td>${tzs(x.amount)}</td><td><code>${esc(x.reference)}</code></td><td><span class="pill ${x.status}">${x.status}</span></td><td>${esc(x.created_at)}</td></tr>`).join("")}</table>` : EM("No transactions match."); },
+    vouchers: () => { const q = $("#q").value.toLowerCase(), r = C.v.filter(x => (x.code + x.package).toLowerCase().includes(q));
+      $("#tb").innerHTML = r.length ? `<table><tr><th>Code</th><th>Plan</th><th>Status</th><th>Created</th><th></th></tr>${r.map(x => `<tr><td><code>${x.code}</code></td><td>${esc(x.package)}</td><td><span class="pill ${x.status}">${x.status}</span>${x.router_id && !x.pushed ? ` <span class="pill failed" title="${esc(x.push_error)}">not on router</span>` : ""}</td><td>${esc(x.created_at)}</td><td>${x.status === "unused" ? `<button class="btn danger sm" data-rv="${x.id}">Revoke</button>` : ""}</td></tr>`).join("")}</table>` : EM("No vouchers yet — generate some on the left.");
+      on("[data-rv]", b => b.onclick = () => confirm("Revoke this voucher?") && act(() => Api.post(`/vouchers/${b.dataset.rv}/revoke`), "Voucher revoked")); } };
+  if (rows[tab]) { rows[tab](); on("#q,#st", e => e.oninput = rows[tab]); }
+  if (tab === "vouchers") { $("#gf").onsubmit = (e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); act(() => Api.post("/vouchers/generate", { package_id: +f.package_id, router_id: f.router_id ? +f.router_id : null, count: +f.count }), "Vouchers created"); };
+    $("#copy").onclick = async () => { await navigator.clipboard.writeText(C.v.filter(x => x.status === "unused").map(x => x.code).join("\n")); toast("Codes copied"); }; $("#print").onclick = () => print(); }
+  if (tab === "sessions" && C.r.length) { const load = async () => { try { const a = await Api.get(`/routers/${$("#rs").value}/active`); $("#tb").innerHTML = a.length ? `<table><tr><th>User</th><th>IP</th><th>Uptime</th><th>↓ In</th><th>↑ Out</th></tr>${a.map(x => `<tr><td><code>${esc(x.user)}</code></td><td>${esc(x.address)}</td><td>${esc(x.uptime)}</td><td>${mb(x.bytesIn)}</td><td>${mb(x.bytesOut)}</td></tr>`).join("")}</table>` : EM("Nobody is online right now."); } catch (e) { $("#tb").innerHTML = `<div class="err" style="display:block">${esc(e.message)}</div>`; } };
+    $("#go").onclick = load; $("#rs").onchange = load; load(); }
+  if (tab === "plans") $("#addp").onclick = () => modal("New plan", F("Name", "name", 'required placeholder="1 Hour"') + F("Price (TSh)", "price", 'type="number" min="0" required placeholder="500"') + F("Duration (minutes)", "duration_minutes", 'type="number" min="1" required placeholder="60"') + F("Data limit MB (optional)", "data_mb", 'type="number" min="1"') + F("MikroTik hotspot profile", "profile", 'value="default"'),
     (f) => Api.post("/packages", { name: f.name, price: +f.price, duration_minutes: +f.duration_minutes, data_mb: f.data_mb ? +f.data_mb : null, profile: f.profile }));
-  if (tab === "routers") $("#addr").onclick = () => modal("Add router", F("Name", "name", 'required placeholder="Main shop"') + F("Public hostname", "host", 'required placeholder="router.example.com"') +
-    F("HTTPS port", "port", 'type="number" value="443"') + F("API username", "username", "required") + F("API password", "password", 'type="password" required'),
-    (f) => Api.post("/routers", { ...f, port: +f.port }));
+  if (tab === "rm") $("#addr").onclick = () => modal("Add router", F("Name", "name", 'required placeholder="Main shop"') + F("Public hostname", "host", 'required placeholder="router.example.com"') + F("HTTPS port", "port", 'type="number" value="443"') + F("API username", "username", "required") + F("API password", "password", 'type="password" required'), (f) => Api.post("/routers", { ...f, port: +f.port }));
 }
 side(); render();
 </script></body></html>

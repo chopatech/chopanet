@@ -226,6 +226,11 @@ async function webhook({ env, raw, req, ctx }) { // HMAC-SHA256(raw body) hex in
   return J({ ok: true });
 }
 
+async function activeR({ env, user, params }) {
+  const r = await first(env, 'SELECT * FROM routers WHERE id=? AND org_id=?', +params[0], user.org); if (!r) return E('Not found', 404);
+  try { const a = await ros(env, r, 'GET', '/ip/hotspot/active'); return J(a.map(u => ({ user: u.user, address: u.address, uptime: u.uptime, bytesIn: +u['bytes-in'] || 0, bytesOut: +u['bytes-out'] || 0 }))); }
+  catch (e) { return E('Router unreachable: ' + e.message, 502); }
+}
 const ADM = ['owner', 'admin'], STAFF = ['owner', 'admin', 'manager', 'cashier'];
 const routes = [
   ['POST', /^\/api\/auth\/register$/, register], ['POST', /^\/api\/auth\/login$/, login],
@@ -233,7 +238,7 @@ const routes = [
   ['GET', /^\/api\/auth\/me$/, me, true], ['GET', /^\/api\/dashboard$/, dashboard, true],
   ['GET', /^\/api\/routers$/, listRouters, true], ['POST', /^\/api\/routers$/, addRouter, ADM],
   ['DELETE', /^\/api\/routers\/(\d+)$/, delRouter, ADM], ['POST', /^\/api\/routers\/(\d+)\/test$/, testRouter, [...ADM, 'technician']],
-  ['GET', /^\/api\/packages$/, listPk, true], ['POST', /^\/api\/packages$/, addPk, ADM], ['DELETE', /^\/api\/packages\/(\d+)$/, delPk, ADM],
+  ['GET', /^\/api\/routers\/(\d+)\/active$/, activeR, [...ADM, 'technician', 'manager']], ['GET', /^\/api\/packages$/, listPk, true], ['POST', /^\/api\/packages$/, addPk, ADM], ['DELETE', /^\/api\/packages\/(\d+)$/, delPk, ADM],
   ['GET', /^\/api\/vouchers$/, listV, true], ['POST', /^\/api\/vouchers\/generate$/, genV, STAFF], ['POST', /^\/api\/vouchers\/(\d+)\/revoke$/, revokeV, STAFF],
   ['GET', /^\/api\/payments$/, listPay, STAFF],
   ['GET', /^\/api\/pay\/packages\/(\d+)$/, portalPk], ['POST', /^\/api\/pay\/checkout$/, checkout],
