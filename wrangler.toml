@@ -15,7 +15,7 @@ database_id = "6254c4b7-5793-49e9-8e1e-e89888a5d690"
 
 [vars]
 PAYMENTS_PROVIDER = "mock"   # change to "live" after filling the TODO in src/worker.js
-APP_URL = "https://chopa-tech.YOUR-SUBDOMAIN.workers.dev"
+APP_URL = "https://chopa-tech.chopatechtz.workers.dev"
 
 # Secrets (never put in this file):
 #   wrangler secret put JWT_SECRET
