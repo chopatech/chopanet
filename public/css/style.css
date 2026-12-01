@@ -48,3 +48,8 @@ code{font:600 14px ui-monospace,Menlo,monospace;background:var(--line);padding:3
 .install{position:fixed;left:12px;right:12px;bottom:12px;max-width:420px;margin:auto;background:var(--card);border:1px solid var(--line);box-shadow:var(--sh);border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:12px;z-index:40}
 .install img{width:40px;height:40px;border-radius:10px}.install div{flex:1;font-size:14px}.install small{color:var(--mut);display:block}
 @media(max-width:820px){.install{bottom:78px}}
+
+/* navy + gold theme (matches the customer portal) */
+:root{--brand:#1a43a8;--brand2:#0e3585;--gold:#f5c518}@media(prefers-color-scheme:dark){:root{--brand:#5b8def;--brand2:#3f73d9}}
+.logo i{background:var(--gold)!important;color:#0a2a73!important}.hero{background:linear-gradient(145deg,#061d52,#0a2a73 55%,#123c93)}.marquee{background:#0a2a73;color:#ffe27a;border-bottom:2px solid var(--gold)}
+.btn{background:linear-gradient(180deg,#4a8cf7,#2a62d9)}.btn:hover{background:linear-gradient(180deg,#3f82ee,#2357c8)}.btn.ghost,.btn.danger{background:transparent}.btn.ghost:hover{background:var(--line)}

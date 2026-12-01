@@ -172,14 +172,14 @@ async function dashboard({ env, user: { org } }) {
     routersOnline: await n(`SELECT COUNT(*) n FROM routers WHERE org_id=? AND status='online'`),
     packages: await n('SELECT COUNT(*) n FROM packages WHERE org_id=? AND active=1'),
     business: (await first(env, 'SELECT name FROM orgs WHERE id=?', org)).name,
-    revenueYesterday: await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND date(paid_at)=date('now','-1 day')`),
-    salesToday: await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='paid' AND date(paid_at)=date('now')`),
+    revenueYesterday: await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours','-1 day')`),
+    salesToday: await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`),
     pending: await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='pending'`),
     vcount: Object.fromEntries((await all(env, 'SELECT status,COUNT(*) n FROM vouchers WHERE org_id=? GROUP BY status', org)).map(r => [r.status, r.n])),
     vouchersUnused: await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND status='unused'`),
-    revenueToday: await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND date(paid_at)=date('now')`),
-    revenueMonth: await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND paid_at>=date('now','start of month')`),
-    salesByDay: await all(env, `SELECT date(paid_at) day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND paid_at>=date('now','-13 days') GROUP BY day ORDER BY day`, org),
+    revenueToday: await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`),
+    revenueMonth: await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND paid_at>=datetime(date('now','+3 hours','start of month'),'-3 hours')`),
+    salesByDay: await all(env, `SELECT date(paid_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND paid_at>=datetime(date('now','+3 hours','-13 days'),'-3 hours') GROUP BY day ORDER BY day`, org),
   });
 }
 const safeR = (r) => ({ id: r.id, name: r.name, host: r.host, port: r.port, username: r.username, status: r.status, last_seen: r.last_seen });
@@ -329,11 +329,11 @@ async function syncV({ env, user }) { // pull real usage from the routers into v
 }
 async function reports({ env, user: { org }, url }) {
   const days = Math.min(Math.max(+url.searchParams.get('days') || 14, 1), 365), from = `-${days - 1} days`;
-  const tot = await first(env, `SELECT COALESCE(SUM(amount),0) revenue,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND date(paid_at)>=date('now',?)`, org, from);
+  const tot = await first(env, `SELECT COALESCE(SUM(amount),0) revenue,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')>=date('now','+3 hours',?)`, org, from);
   return J({ days, ...tot,
-    byDay: await all(env, `SELECT date(paid_at) day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND date(paid_at)>=date('now',?) GROUP BY day ORDER BY day`, org, from),
-    byPlan: await all(env, `SELECT k.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN packages k ON k.id=p.package_id WHERE p.org_id=? AND p.status='paid' AND date(p.paid_at)>=date('now',?) GROUP BY k.id ORDER BY total DESC LIMIT 5`, org, from),
-    byRouter: await all(env, `SELECT r.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN routers r ON r.id=p.router_id WHERE p.org_id=? AND p.status='paid' AND date(p.paid_at)>=date('now',?) GROUP BY r.id ORDER BY total DESC LIMIT 5`, org, from) });
+    byDay: await all(env, `SELECT date(paid_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY day ORDER BY day`, org, from),
+    byPlan: await all(env, `SELECT k.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN packages k ON k.id=p.package_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND amount>0 AND date(p.paid_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY k.id ORDER BY total DESC LIMIT 5`, org, from),
+    byRouter: await all(env, `SELECT r.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN routers r ON r.id=p.router_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND amount>0 AND date(p.paid_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY r.id ORDER BY total DESC LIMIT 5`, org, from) });
 }
 const ADM = ['owner', 'admin'], STAFF = ['owner', 'admin', 'manager', 'cashier'];
 const routes = [
