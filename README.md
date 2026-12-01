@@ -41,3 +41,9 @@ Verify on first live payload that the event name is `collection.successful` (doc
 Set `RESEND_API_KEY` (+ `MAIL_FROM`) for reset emails; without it the reset link is printed in `wrangler tail`.
 ## Rate limiting
 Add a Cloudflare WAF rate-limit rule on `/api/auth/*` and `/api/pay/checkout`.
+
+## Making customers land on the portal (MikroTik)
+1. Upload `mikrotik/login.html` to the router as `hotspot/login.html` (edit `ROUTER_ID`). It forwards every new WiFi user to `portal.html`, passing the router's login URL so the portal can log them in automatically after paying or entering a voucher.
+2. Hotspot server profile: enable login method **HTTP PAP** (and cookie/MAC if you want auto-reconnect).
+3. Walled garden (so the portal loads before login): `/ip hotspot walled-garden add dst-host=chopatech.com` (and `*.chopatech.com`).
+4. Free trial: create a package with price 0. It can be claimed once per phone number per 24h.

@@ -1,23 +1,151 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Buy WiFi</title><meta name="theme-color" content="#2563eb"><link rel="stylesheet" href="css/style.css"></head><body><div class="portal">
-<h1 id="h" style="margin:16px 0 4px">Get online</h1><p id="sub" style="color:var(--mut);margin-top:0">Pick a package and pay with mobile money.</p>
-<div class="err" id="err"></div><div id="list"></div>
-<form id="f" hidden><div class="field"><label>Mobile money number</label><input id="ph" inputmode="tel" placeholder="07XX XXX XXX" required></div><button class="btn block" id="b">Pay now</button></form>
-<div id="wait" class="card empty" hidden>Approve the payment on your phone…<p id="manual" style="font-size:13px"></p></div>
-<div id="done" class="card" hidden><p style="text-align:center;margin:0">Payment received! Your voucher code:</p><div class="big"><code id="code"></code></div>
-<p style="text-align:center;color:var(--mut)">Enter it on the WiFi login page to connect.</p></div></div>
-<script src="js/api.js"></script><script>
-const $ = (i) => document.getElementById(i), rid = +new URLSearchParams(location.search).get("r"); let pk = null;
-const fail = (t) => { $("err").textContent = t; $("err").style.display = "block"; };
-Api.pub.get("/pay/packages/" + rid).then(d => { document.title = d.brand || d.hotspot; $("h").textContent = d.brand || d.hotspot; if (d.welcome) $("sub").textContent = d.welcome; if (d.color) document.documentElement.style.setProperty("--brand", d.color);
-  if (d.pay_number) $("manual").textContent = `Prefer paying manually? Send to ${d.pay_number}${d.pay_name ? " (" + d.pay_name + ")" : ""}. ${d.pay_note || ""}`;
-  $("list").innerHTML = d.packages.map(p => `<button class="pk" data-id="${p.id}"><span><b>${p.name}</b><br><small style="color:var(--mut)">${p.duration_minutes >= 60 ? p.duration_minutes / 60 + " hr" : p.duration_minutes + " min"}${p.data_mb ? " · " + p.data_mb + " MB" : ""}</small></span><b>TSh ${p.price.toLocaleString()}</b></button>`).join("") || "<p>No packages available.</p>";
-  document.querySelectorAll(".pk").forEach(b => b.onclick = () => { pk = +b.dataset.id; document.querySelectorAll(".pk").forEach(x => x.classList.toggle("on", x === b)); $("f").hidden = false; });
-}).catch(e => fail(e.message));
-$("f").onsubmit = async (e) => { e.preventDefault(); $("b").disabled = true; $("err").style.display = "none";
-  try { const r = await Api.pub.post("/pay/checkout", { package_id: pk, router_id: rid, phone: $("ph").value }); $("f").hidden = $("list").hidden = true; $("wait").hidden = false;
-    const t = setInterval(async () => { const s = await Api.pub.get("/pay/status/" + r.reference).catch(() => ({})); 
-      if (s.status === "paid" && s.voucher) { clearInterval(t); $("wait").hidden = true; $("done").hidden = false; $("code").textContent = s.voucher; }
-      if (s.status === "failed") { clearInterval(t); fail("Payment failed. Please try again."); $("wait").hidden = true; $("f").hidden = $("list").hidden = false; $("b").disabled = false; } }, 2000);
-  } catch (x) { fail(x.message); $("b").disabled = false; } };
+<!DOCTYPE html>
+<html lang="sw"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>WiFi</title><meta name="theme-color" content="#0a2a73">
+<style>
+/* No external fonts/images on purpose: before login the phone can only reach the walled garden. */
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0}
+body{min-height:100vh;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Arial,sans-serif;color:#0b2a6f;
+  background:linear-gradient(180deg,#4aa9ec 0,#74c3f4 22%,#a5def7 34%,#3db6df 38%,#27a3d6 52%,#7fd0e8 60%,#f3dfae 66%,#e6c78d 100%) fixed no-repeat;padding:34px 0 40px}
+.card{width:min(94%,440px);margin:0 auto;background:#fff;border-radius:26px;border:2px solid rgba(255,255,255,.95);box-shadow:0 10px 34px rgba(5,25,80,.35),0 0 0 3px rgba(255,255,255,.35);overflow:hidden}
+.hd{background:linear-gradient(180deg,#0a2a73 0,#0e3585 55%,#123c93 100%);text-align:center;padding:24px 18px 20px;color:#fff}
+.logo{width:54px;height:54px;margin:0 auto 6px;border-radius:50%;border:2px solid #f5c518;display:grid;place-items:center;background:rgba(255,255,255,.04)}
+.karibu{font-family:"Brush Script MT","Segoe Script","Snell Roundhand","Lucida Handwriting",cursive;font-style:italic;font-size:42px;line-height:1.05;margin:2px 0 0;color:#fff;font-weight:400}
+.brand{font-size:32px;font-weight:900;letter-spacing:.5px;color:#3fe0f4;margin:2px 0 10px;text-transform:uppercase;line-height:1.1;word-break:break-word}
+.bar{width:78%;height:4px;margin:0 auto 14px;border-radius:4px;background:linear-gradient(90deg,transparent,#f5c518 18%,#ffe27a 50%,#f5c518 82%,transparent)}
+.sub{margin:0;font-size:15px;font-weight:600;color:#fff}
+.bd{background:#f6f9ff;padding:12px 14px 18px}
+.ttl{display:flex;align-items:center;justify-content:center;gap:8px;font-weight:700;font-size:16px;margin:0 0 10px;color:#0b2a6f}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.pk{appearance:none;border:0;cursor:pointer;font:inherit;color:#fff;text-align:center;padding:14px 4px 12px;border-radius:15px;
+  background:linear-gradient(180deg,#2a5fd0 0,#1a43a8 45%,#0d2a78 100%);box-shadow:0 3px 7px rgba(10,42,115,.35),inset 0 1px 0 rgba(255,255,255,.18);
+  display:flex;flex-direction:column;align-items:center;justify-content:space-between;min-height:142px;transition:transform .12s,box-shadow .12s}
+.pk:active{transform:scale(.97)}
+.pk.on{outline:3px solid #f5c518;outline-offset:1px;box-shadow:0 0 0 4px rgba(245,197,24,.28),0 4px 10px rgba(10,42,115,.4)}
+.pk .n{font-size:30px;font-weight:800;line-height:1}
+.pk .u{font-size:13px;font-weight:400;opacity:.95;margin-top:4px}
+.pk .nm{font-size:12.5px;font-weight:700;margin:8px 0 10px;line-height:1.2;padding:0 4px;word-break:break-word}
+.pill{background:linear-gradient(180deg,#ffd63a,#f5b800);color:#0b2a6f;border-radius:20px;padding:4px 11px;font-weight:800;font-size:14.5px;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.pill small{font-size:10.5px;font-weight:800;margin-right:3px}
+.or{display:flex;align-items:center;gap:14px;margin:18px 4px 14px;font-size:11px;font-weight:700;letter-spacing:1.5px;color:#4b5f8a}
+.or:before,.or:after{content:"";flex:1;height:1px;background:#c6d2e6}
+.box{background:#e3effd;border-radius:16px;padding:14px 12px 14px;border:1px solid #d6e5f8}
+.lab{display:flex;align-items:center;gap:10px;font-weight:700;font-size:14.5px;margin-bottom:8px}
+.lab i{width:38px;height:38px;border-radius:5px;background:#0b2a6f;display:grid;place-items:center;flex:none}
+.in{width:calc(100% - 48px);margin-left:48px;display:block;padding:14px 14px;border-radius:12px;border:2px solid #14388a;background:#fff;font:inherit;font-size:16px;color:#0b2a6f;outline:0}
+.in::placeholder{color:#8a94a8;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:15px}
+.in:focus{box-shadow:0 0 0 3px rgba(42,95,208,.3)}
+.go{appearance:none;border:0;cursor:pointer;width:100%;margin-top:14px;padding:15px;border-radius:14px;color:#fff;font:inherit;font-weight:700;font-size:18px;
+  background:linear-gradient(180deg,#4a8cf7,#2a62d9);box-shadow:0 6px 14px rgba(42,98,217,.45);display:flex;align-items:center;justify-content:center;gap:8px}
+.go:disabled{opacity:.6}
+.msg{display:none;margin:12px 0 0;padding:10px 12px;border-radius:10px;font-size:13.5px;font-weight:600}
+.msg.err{background:#ffe9e9;color:#a11a1a;border:1px solid #f3b8b8}
+.msg.ok{background:#e6f8ec;color:#11602c;border:1px solid #b5e6c6}
+.wait,.done{text-align:center;padding:10px 4px}
+.spin{width:34px;height:34px;margin:4px auto 10px;border:4px solid #c6d8f5;border-top-color:#2a62d9;border-radius:50%;animation:s 1s linear infinite}@keyframes s{to{transform:rotate(360deg)}}
+.code{display:inline-block;margin:8px 0;padding:10px 18px;border-radius:12px;background:#fff;border:2px dashed #14388a;font:700 26px ui-monospace,Menlo,Consolas,monospace;letter-spacing:3px;user-select:all}
+.lnk{background:none;border:0;color:#1a43a8;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;margin-top:8px}
+.ft{background:#0a2a73;border-top:3px solid #f5c518;text-align:center;padding:13px;font-size:13.5px;font-weight:600;color:#b9c4dd;letter-spacing:.3px}
+[hidden]{display:none!important}
+</style></head><body>
+<div class="card">
+  <div class="hd">
+    <div class="logo"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#f5c518" stroke-width="2.4" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.7 12.4a9.5 9.5 0 0 1 12.6 0M8.9 15.7a5 5 0 0 1 6.2 0"/><circle cx="12" cy="19.2" r="1.2" fill="#f5c518" stroke="none"/></svg></div>
+    <div class="karibu">Karibu</div>
+    <div class="brand" id="brand">WiFi</div>
+    <div class="bar"></div>
+    <p class="sub" id="sub">Chagua muda, lipa, unganishwa</p>
+  </div>
+  <div class="bd">
+    <h2 class="ttl"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2a62d9" stroke-width="2.6" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.7 12.4a9.5 9.5 0 0 1 12.6 0M8.9 15.7a5 5 0 0 1 6.2 0"/><circle cx="12" cy="19.2" r="1.2" fill="#2a62d9" stroke="none"/></svg>Chagua Kifurushi Chako</h2>
+    <div class="grid" id="list"></div>
+    <div class="or">AU</div>
+    <div class="box">
+      <form id="f" autocomplete="off">
+        <div class="lab"><i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"><path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/><path d="M13.5 7v2M13.5 11v2M13.5 15v2" stroke-linecap="round"/></svg></i><span id="lab">Namba ya simu au vocha</span></div>
+        <input class="in" id="in" placeholder="Vocha au namba ya simu" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        <button class="go" id="go" type="submit"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.7 12.4a9.5 9.5 0 0 1 12.6 0M8.9 15.7a5 5 0 0 1 6.2 0"/><circle cx="12" cy="19.2" r="1.2" fill="#fff" stroke="none"/></svg><span id="gol">Unganisha</span></button>
+        <div class="msg" id="msg"></div>
+      </form>
+      <div class="wait" id="wait" hidden><div class="spin"></div><b>Thibitisha malipo kwenye simu yako</b><p style="margin:6px 0 0;font-size:13px;color:#4b5f8a">Weka PIN yako ya mobile money. Tunasubiri uthibitisho…</p><button class="lnk" id="chk" type="button" hidden>Angalia tena</button></div>
+      <div class="done" id="done" hidden><b>Malipo yamepokelewa!</b><div><span class="code" id="code"></span></div><p style="margin:0;font-size:13px;color:#4b5f8a" id="dn">Tumia vocha hii kuunganisha.</p><button class="go" id="conn" type="button" hidden>Unganisha sasa</button></div>
+    </div>
+  </div>
+  <div class="ft">Chopanet WiFi Billing</div>
+</div>
+<script src="js/api.js"></script>
+<script>
+const $ = (i) => document.getElementById(i), esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const Q = new URLSearchParams(location.search), rid = +Q.get("r"), dst = Q.get("dst") || "", merr = (Q.get("error") || "").trim();
+// Router login URL is passed by the MikroTik login.html. Accept only router-looking hosts so a crafted link can't send voucher codes elsewhere.
+const loginUrl = (() => { try { const u = new URL(Q.get("login") || ""); const h = u.hostname;
+  const ok = u.protocol === "http:" && (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) || !h.includes(".") || /\.(lan|local|wifi|home|net)$/.test(h) && !/\./.test(h.replace(/\.(lan|local|wifi|home|net)$/, "")));
+  return ok ? u : null; } catch { return null; } })();
+let pk = null, pkgs = [], busy = false, timer = null;
+const msg = (t, k = "err") => { const m = $("msg"); m.textContent = t; m.className = "msg " + k; m.style.display = t ? "block" : "none"; };
+const dur = (m) => m < 60 ? [m, "Dakika"] : m < 2880 ? [Math.round(m / 60), "Masaa"] : [Math.round(m / 1440), "Siku"];
+const norm = (s) => s.replace(/[\s-]/g, "").toUpperCase();
+const isPhone = (s) => /^(\+?255|0)[67]\d{8}$/.test(s.replace(/[\s-]/g, ""));
+const isCode = (s) => /^[A-HJ-NP-Z2-9]{8}$/.test(s);
+
+function connect(code) {
+  if (!loginUrl) { msg("Fungua ukurasa huu ukiwa umeunganishwa kwenye WiFi, kisha ujaribu tena.", "err"); return false; }
+  const u = new URL(loginUrl); u.searchParams.set("username", code); u.searchParams.set("password", code); if (dst) u.searchParams.set("dst", dst);
+  location.href = u.toString(); return true;
+}
+const saved = () => { try { return JSON.parse(localStorage.getItem("chopa_last") || "null"); } catch { return null; } };
+const save = (phone, code) => { try { localStorage.setItem("chopa_last", JSON.stringify({ phone: phone.replace(/\D/g, "").slice(-9), code })); } catch {} };
+
+function setMode() {
+  const p = pkgs.find(x => x.id === pk);
+  $("lab").textContent = p ? "Namba ya simu ya kulipia" : "Namba ya simu au vocha";
+  $("in").placeholder = p ? "07XX XXX XXX" : "Vocha au namba ya simu"; $("in").inputMode = p ? "tel" : "text"; $("in").autocapitalize = p ? "off" : "characters";
+  $("gol").textContent = p ? (p.price === 0 ? "Anza majaribio bure" : `Lipa TZS ${p.price.toLocaleString()}`) : "Unganisha";
+  document.querySelectorAll(".pk").forEach(b => b.classList.toggle("on", +b.dataset.id === pk));
+}
+
+Api.pub.get("/pay/packages/" + rid).then(d => {
+  pkgs = d.packages; $("brand").textContent = d.brand || d.hotspot; document.title = d.brand || d.hotspot; if (d.welcome) $("sub").textContent = d.welcome;
+  $("list").innerHTML = pkgs.map(p => { const [n, u] = dur(p.duration_minutes);
+    return `<button class="pk" type="button" data-id="${p.id}"><span><div class="n">${n}</div><div class="u">${u}</div></span><div class="nm">${esc(p.name)}</div><span class="pill">${p.price === 0 ? "FREE" : `<small>TZS</small>${p.price.toLocaleString()}`}</span></button>`; }).join("")
+    || '<p style="grid-column:1/-1;text-align:center;color:#4b5f8a">Hakuna vifurushi kwa sasa.</p>';
+  document.querySelectorAll(".pk").forEach(b => b.onclick = () => { pk = pk === +b.dataset.id ? null : +b.dataset.id; msg(""); $("in").value = ""; setMode(); if (pk) $("in").focus(); });
+}).catch(() => msg("Hotspot haijapatikana. Wasiliana na mhudumu."));
+if (merr && !/^\s*$/.test(merr) && !/\$\(/.test(merr)) msg(merr);
+
+$("f").onsubmit = async (e) => {
+  e.preventDefault(); if (busy) return; const raw = $("in").value.trim(); msg("");
+  if (pk) { // pay (or claim the free trial)
+    if (!isPhone(raw)) return msg("Weka namba sahihi ya simu, mfano 0712 345 678");
+    busy = true; $("go").disabled = true;
+    try { const r = await Api.pub.post("/pay/checkout", { package_id: pk, router_id: rid, phone: raw }); wait(r.reference, raw); }
+    catch (x) { msg(x.message); busy = false; $("go").disabled = false; }
+    return;
+  }
+  if (!raw) return msg("Weka vocha au namba ya simu.");
+  if (isPhone(raw)) { // returning customer on the same device
+    const s = saved(), last9 = raw.replace(/\D/g, "").slice(-9);
+    if (s && s.phone === last9) return void connect(s.code);
+    return msg("Hatukupata malipo ya namba hii kwenye kifaa hiki. Chagua kifurushi hapo juu ulipie, au weka vocha.");
+  }
+  const c = norm(raw); if (!isCode(c)) return msg("Vocha si sahihi. Angalia na ujaribu tena.");
+  connect(c);
+};
+
+function wait(ref, phone) {
+  $("f").hidden = true; $("wait").hidden = false; $("chk").hidden = true; let tries = 0;
+  const poll = async () => {
+    const s = await Api.pub.get("/pay/status/" + ref).catch(() => ({}));
+    if (s.status === "paid" && s.voucher) { clearInterval(timer); return finish(s.voucher, phone); }
+    if (s.status === "failed" || s.status === "reversed") { clearInterval(timer); $("wait").hidden = true; $("f").hidden = false; busy = false; $("go").disabled = false; return msg("Malipo hayakukamilika. Tafadhali jaribu tena."); }
+    if (++tries > 90) { clearInterval(timer); $("chk").hidden = false; }
+  };
+  $("chk").onclick = () => { $("chk").hidden = true; tries = 60; timer = setInterval(poll, 2000); poll(); };
+  timer = setInterval(poll, 2000);
+}
+function finish(code, phone) {
+  save(phone, code); $("wait").hidden = true; $("done").hidden = false; $("code").textContent = code;
+  if (loginUrl) { $("dn").textContent = "Tunakuunganisha…"; $("conn").hidden = false; $("conn").onclick = () => connect(code); setTimeout(() => connect(code), 1200); }
+  else $("dn").textContent = "Hifadhi vocha hii, kisha iweke kwenye ukurasa wa kuunganisha WiFi.";
+}
 </script></body></html>

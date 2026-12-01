@@ -233,14 +233,16 @@ async function portalPk({ env, params }) {
 }
 const usesMock = (env) => env.PAYMENTS_PROVIDER === 'mock'; // anything else = live (fail-safe: a typo can never open free vouchers)
 async function checkout({ env, body: b }) {
-  const phone = phoneTZ(b?.phone); if (!phone) return E('Enter a valid Tanzanian mobile number');
+  const phone = phoneTZ(b?.phone); if (!phone) return E('Weka namba sahihi ya simu ya Tanzania');
   const r = await first(env, 'SELECT * FROM routers WHERE id=?', num(b?.router_id));
   const pkg = r && await first(env, 'SELECT * FROM packages WHERE id=? AND org_id=? AND active=1', num(b?.package_id), r.org_id); // price from DB, never client
-  if (!pkg) return E('Package not available', 404);
+  if (!pkg) return E('Kifurushi hakipatikani', 404);
+  if (pkg.price === 0 && await first(env, `SELECT 1 FROM payments WHERE phone=? AND package_id=? AND created_at>datetime('now','-1 day')`, phone, pkg.id)) return E('Umeshatumia kifurushi hiki cha bure leo. Jaribu kesho au chagua kifurushi kingine.', 429);
   const recent = await first(env, `SELECT COUNT(*) n FROM payments WHERE phone=? AND status='pending' AND created_at>datetime('now','-10 minutes')`, phone);
-  if (recent.n >= 3) return E('Too many pending payments for this number. Approve the prompt on your phone or wait a few minutes.', 429);
+  if (recent.n >= 3) return E('Maombi mengi ya malipo kwa namba hii. Thibitisha kwenye simu yako au subiri dakika chache.', 429);
   const ref = 'CT' + Date.now().toString(36).toUpperCase() + hex(rand(8)).toUpperCase();
   const ins = await run(env, 'INSERT INTO payments(org_id,package_id,router_id,reference,phone,amount) VALUES(?,?,?,?,?,?)', r.org_id, pkg.id, r.id, ref, phone, pkg.price);
+  if (pkg.price === 0) { await confirm(env, ref, 0); return J({ reference: ref, amount: 0 }, 202); } // free trial: once per phone per day, no payment
   if (usesMock(env)) return J({ reference: ref, amount: pkg.price }, 202);
   try {
     const c = await ipCall(env, 'POST', '/v1/collections/wallet-push', { merchant_id: env.INFINITYPAY_MERCHANT_ID, amount: pkg.price, currency: 'TZS', phone,
@@ -250,7 +252,7 @@ async function checkout({ env, body: b }) {
   } catch (e) {
     console.error('checkout push failed', e.message);
     await run(env, `UPDATE payments SET status='failed' WHERE id=?`, ins.meta.last_row_id);
-    return E('Could not send the payment prompt. Please try again.', 502);
+    return E('Imeshindikana kutuma ombi la malipo. Tafadhali jaribu tena.', 502);
   }
 }
 async function payStatus({ env, params }) {
