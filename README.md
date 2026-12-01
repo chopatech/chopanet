@@ -26,8 +26,16 @@ Workers can't open raw TCP/API port 8728 or reach private IPs, so the Worker tal
 ```
 The router needs a public hostname with a valid certificate (Let's Encrypt, or Cloudflare Tunnel to the router/LAN). Self-signed certs are rejected by Workers.
 
-## Payments
-`PAYMENTS_PROVIDER = "mock"` auto-confirms 2s after checkout (testing only). For real money set it to `live` and fill the TODO in `checkout()` in `src/worker.js` with your aggregator's STK-push call; point its webhook to `/api/pay/webhook` (HMAC-SHA256 of the raw body in `X-Signature`, using WEBHOOK_SECRET).
+## Payments (Infinity Pay)
+Customer picks a package -> Worker calls `POST /v1/collections/wallet-push` (Idempotency-Key = our reference) -> customer approves on phone -> Infinity Pay sends `collection.successful` to `/api/pay/webhook` -> voucher is issued and pushed to the router. If a webhook is missed, the portal's status poll asks Infinity Pay directly after 20s.
+
+1. Dashboard: create an API key (scopes `collections:write`, `collections:read`); `sk_test_...` for sandbox, `sk_live_...` after KYC.
+2. `wrangler secret put INFINITYPAY_API_KEY`; set `INFINITYPAY_MERCHANT_ID` in `wrangler.toml`.
+3. Dashboard > Webhooks: URL `https://<your-domain>/api/pay/webhook`, subscribe to collection events, copy the signing secret -> `wrangler secret put WEBHOOK_SECRET`. Use "Send Test Webhook".
+4. Test with the sandbox key before switching to `sk_live_`.
+
+`PAYMENTS_PROVIDER = "mock"` auto-confirms (local testing only). Any other value is live.
+Verify on first live payload that the event name is `collection.successful` (docs show both spellings; both are handled).
 
 ## Emails
 Set `RESEND_API_KEY` (+ `MAIL_FROM`) for reset emails; without it the reset link is printed in `wrangler tail`.

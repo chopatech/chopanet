@@ -77,14 +77,43 @@ async function push(env, v) {
   try { await ros(env, r, 'PUT', '/ip/hotspot/user', body); await run(env, 'UPDATE vouchers SET pushed=1,push_error=NULL WHERE id=?', v.id); }
   catch (e) { await run(env, 'UPDATE vouchers SET push_error=? WHERE id=?', String(e.message).slice(0, 200), v.id); }
 }
-async function confirm(env, ref) {
-  const c = await run(env, `UPDATE payments SET status='paid',paid_at=datetime('now') WHERE reference=? AND status='pending'`, ref);
-  const p = await first(env, 'SELECT * FROM payments WHERE reference=?', ref);
-  if (!p || !c.meta.changes) return p; // already processed: never issue twice
-  const v = await newVoucher(env, p.org_id, p.package_id, p.router_id, p.id);
-  await run(env, 'UPDATE payments SET voucher_id=? WHERE id=?', v.id, p.id);
-  await push(env, v);
-  return first(env, 'SELECT * FROM payments WHERE id=?', p.id);
+async function ensureVoucher(env, p) { // idempotent: heals "paid but no voucher" and "voucher not on router"
+  if (!p.voucher_id) {
+    const v = await newVoucher(env, p.org_id, p.package_id, p.router_id, p.id);
+    const u = await run(env, 'UPDATE payments SET voucher_id=? WHERE id=? AND voucher_id IS NULL', v.id, p.id);
+    if (!u.meta.changes) await run(env, `UPDATE vouchers SET status='revoked' WHERE id=?`, v.id); // lost a race; another call issued one
+    p = await first(env, 'SELECT * FROM payments WHERE id=?', p.id);
+  }
+  const v = await first(env, 'SELECT * FROM vouchers WHERE id=?', p.voucher_id);
+  if (v && v.router_id && !v.pushed) await push(env, v);
+  return p;
+}
+async function confirm(env, ref, paidAmount) {
+  let p = await first(env, 'SELECT * FROM payments WHERE reference=?', ref);
+  if (!p) return p;
+  if (paidAmount != null && Number(paidAmount) !== p.amount) { console.error('AMOUNT MISMATCH', ref, paidAmount, p.amount); return p; }
+  await run(env, `UPDATE payments SET status='paid',paid_at=datetime('now') WHERE reference=? AND status='pending'`, ref);
+  p = await first(env, 'SELECT * FROM payments WHERE reference=?', ref);
+  return p.status === 'paid' ? ensureVoucher(env, p) : p;
+}
+
+// ---------- Infinity Pay (https://infinitypay.me/developers) ----------
+const ipBase = (env) => env.INFINITYPAY_BASE || 'https://api.infinitypay.me';
+async function ipCall(env, method, path, body, idem) {
+  const res = await fetch(ipBase(env) + path, { method, signal: AbortSignal.timeout(10000), body: body ? JSON.stringify(body) : undefined,
+    headers: { Authorization: 'Bearer ' + env.INFINITYPAY_API_KEY, 'Content-Type': 'application/json', ...(idem ? { 'Idempotency-Key': idem } : {}) } });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok || d.success === false) throw new Error(d.error?.message || d.message || `Infinity Pay answered ${res.status}`);
+  return d.data || d;
+}
+async function reconcile(env, p) { // catch-up when a webhook was missed: ask Infinity Pay directly (only "successful" counts as paid)
+  if (!p.provider_ref) return p;
+  try {
+    const c = await ipCall(env, 'GET', `/v1/collections/${encodeURIComponent(p.provider_ref)}?merchant_id=${encodeURIComponent(env.INFINITYPAY_MERCHANT_ID)}`);
+    if (c.status === 'successful') return await confirm(env, p.reference, c.amount ?? c.gross_amount);
+    if (c.status === 'failed' || c.status === 'cancelled') { await run(env, `UPDATE payments SET status='failed' WHERE id=? AND status='pending'`, p.id); return await first(env, 'SELECT * FROM payments WHERE id=?', p.id); }
+  } catch (e) { console.error('reconcile', e.message); }
+  return p;
 }
 
 // ---------- handlers ----------
@@ -202,34 +231,49 @@ async function portalPk({ env, params }) {
   const st = await getSet(env, r.org_id), org = await first(env, 'SELECT name FROM orgs WHERE id=?', r.org_id);
   return J({ hotspot: r.name, brand: st.brand || org.name, welcome: st.welcome || '', color: st.color || '', pay_number: st.pay_number || '', pay_name: st.pay_name || '', pay_note: st.pay_note || '', packages: await all(env, 'SELECT id,name,price,duration_minutes,data_mb FROM packages WHERE org_id=? AND active=1', r.org_id) });
 }
+const usesMock = (env) => env.PAYMENTS_PROVIDER === 'mock'; // anything else = live (fail-safe: a typo can never open free vouchers)
 async function checkout({ env, body: b }) {
   const phone = phoneTZ(b?.phone); if (!phone) return E('Enter a valid Tanzanian mobile number');
   const r = await first(env, 'SELECT * FROM routers WHERE id=?', num(b?.router_id));
   const pkg = r && await first(env, 'SELECT * FROM packages WHERE id=? AND org_id=? AND active=1', num(b?.package_id), r.org_id); // price from DB, never client
   if (!pkg) return E('Package not available', 404);
-  const ref = 'CT' + Date.now().toString(36).toUpperCase() + hex(rand(3)).toUpperCase();
-  await run(env, 'INSERT INTO payments(org_id,package_id,router_id,reference,phone,amount) VALUES(?,?,?,?,?,?)', r.org_id, pkg.id, r.id, ref, phone, pkg.price);
-  if (env.PAYMENTS_PROVIDER === 'live') {
-    // TODO: call your mobile-money aggregator's "push USSD/STK" API here with { amount: pkg.price, msisdn: phone, reference: ref, callback: `${env.APP_URL}/api/pay/webhook` }.
-    await run(env, `UPDATE payments SET status='failed' WHERE reference=?`, ref); return E('Live payments not configured yet', 501);
+  const recent = await first(env, `SELECT COUNT(*) n FROM payments WHERE phone=? AND status='pending' AND created_at>datetime('now','-10 minutes')`, phone);
+  if (recent.n >= 3) return E('Too many pending payments for this number. Approve the prompt on your phone or wait a few minutes.', 429);
+  const ref = 'CT' + Date.now().toString(36).toUpperCase() + hex(rand(8)).toUpperCase();
+  const ins = await run(env, 'INSERT INTO payments(org_id,package_id,router_id,reference,phone,amount) VALUES(?,?,?,?,?,?)', r.org_id, pkg.id, r.id, ref, phone, pkg.price);
+  if (usesMock(env)) return J({ reference: ref, amount: pkg.price }, 202);
+  try {
+    const c = await ipCall(env, 'POST', '/v1/collections/wallet-push', { merchant_id: env.INFINITYPAY_MERCHANT_ID, amount: pkg.price, currency: 'TZS', phone,
+      customer_name: 'WiFi customer', reference: ref, description: `WiFi ${pkg.name}` }, ref);
+    await run(env, 'UPDATE payments SET provider_ref=? WHERE id=?', c.collection_id || null, ins.meta.last_row_id);
+    return J({ reference: ref, amount: pkg.price }, 202);
+  } catch (e) {
+    console.error('checkout push failed', e.message);
+    await run(env, `UPDATE payments SET status='failed' WHERE id=?`, ins.meta.last_row_id);
+    return E('Could not send the payment prompt. Please try again.', 502);
   }
-  return J({ reference: ref, amount: pkg.price }, 202);
 }
 async function payStatus({ env, params }) {
   let p = await first(env, 'SELECT * FROM payments WHERE reference=?', params[0]); if (!p) return E('Unknown reference', 404);
-  // mock mode: auto-confirm 2s after checkout (testing only)
-  if (p.status === 'pending' && env.PAYMENTS_PROVIDER !== 'live' && Date.now() - Date.parse(p.created_at.replace(' ', 'T') + 'Z') > 2000) p = await confirm(env, p.reference);
+  const age = Date.now() - Date.parse(p.created_at.replace(' ', 'T') + 'Z');
+  if (p.status === 'pending') {
+    if (usesMock(env)) { if (age > 2000) p = await confirm(env, p.reference); } // testing only
+    else if (age > 20000) p = await reconcile(env, p);
+  } else if (p.status === 'paid') p = await ensureVoucher(env, p); // heals a missed voucher/push
   const v = p.voucher_id && await first(env, 'SELECT code FROM vouchers WHERE id=?', p.voucher_id);
   return J({ status: p.status, voucher: v ? v.code : null });
 }
-async function webhook({ env, raw, req, ctx }) { // HMAC-SHA256(raw body) hex in X-Signature
-  const want = hex(await hmac(env.WEBHOOK_SECRET, raw)), got = req.headers.get('X-Signature') || '';
+async function webhook({ env, raw, req }) { // Infinity Pay: X-Infinity-Signature = HMAC-SHA256 hex of the raw body, keyed with the webhook signing secret
+  if (!env.WEBHOOK_SECRET) return E('Webhook not configured', 503);
+  const want = hex(await hmac(env.WEBHOOK_SECRET, raw)), got = (req.headers.get('X-Infinity-Signature') || '').toLowerCase();
   if (want.length !== got.length || want.split('').reduce((a, c, i) => a | (c.charCodeAt(0) ^ got.charCodeAt(i)), 0)) return E('Bad signature', 401);
   let e; try { e = JSON.parse(raw); } catch { return E('Bad JSON'); }
-  if (typeof e.reference !== 'string') return E('Bad payload');
-  if (e.status === 'paid') await confirm(env, e.reference);
-  else if (e.status === 'failed') await run(env, `UPDATE payments SET status='failed' WHERE reference=? AND status='pending'`, e.reference);
-  return J({ ok: true });
+  const d = e.data && typeof e.data === 'object' ? { ...e.data, event: e.event ?? e.data.event } : e, ref = d.merchant_reference || d.reference, ev = String(d.event || req.headers.get('X-Infinity-Event') || '');
+  if (typeof ref !== 'string') return E('Bad payload');
+  if (/^collection\.success(ful)?$/.test(ev) || (ev === '' && d.status === 'successful')) await confirm(env, ref, d.amount ?? d.gross_amount);
+  else if (/^collection\.(failed|cancelled)$/.test(ev)) await run(env, `UPDATE payments SET status='failed' WHERE reference=? AND status='pending'`, ref);
+  else if (ev === 'collection.reversed') { console.error('PAYMENT REVERSED', ref); await run(env, `UPDATE payments SET status='reversed' WHERE reference=? AND status='paid'`, ref); }
+  return J({ ok: true }); // 2xx = delivered; unknown events are acknowledged and ignored
 }
 
 async function activeR({ env, user, params }) {

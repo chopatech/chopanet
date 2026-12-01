@@ -14,11 +14,13 @@ database_name = "chopanet"
 database_id = "81505ee5-e97f-4aa5-9fca-e9d52190d0f9"
 
 [vars]
-PAYMENTS_PROVIDER = "mock"   # change to "live" after filling the TODO in src/worker.js
+PAYMENTS_PROVIDER = "live"   # "mock" = auto-confirm for local testing ONLY (anything other than "mock" is treated as live)
+INFINITYPAY_MERCHANT_ID = ""  # UUID from your Infinity Pay dashboard (not secret)
 APP_URL = "https://chopatech.com"
 
 # Secrets (never put in this file):
 #   wrangler secret put JWT_SECRET
 #   wrangler secret put ENC_KEY               (64 hex chars)
-#   wrangler secret put WEBHOOK_SECRET
+#   wrangler secret put INFINITYPAY_API_KEY   (sk_test_... for sandbox, sk_live_... for production; scopes: collections:write + collections:read)
+#   wrangler secret put WEBHOOK_SECRET        (the signing secret shown once on the Infinity Pay Webhooks page)
 #   wrangler secret put RESEND_API_KEY        (optional, for reset emails)
