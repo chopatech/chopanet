@@ -42,7 +42,7 @@ async function authUser(req, env) {
   const u = await first(env, 'SELECT id,org_id,role,active,token_version FROM users WHERE id=?', p.id);
   return u && u.active && u.token_version === p.tv ? { id: u.id, org: u.org_id, role: u.role } : null;
 }
-async function aesKey(env) { return crypto.subtle.importKey('raw', new Uint8Array(env.ENC_KEY.match(/../g).map(x => parseInt(x, 16))), 'AES-GCM', false, ['encrypt', 'decrypt']); }
+async function aesKey(env) { if (!/^[0-9a-fA-F]{64}$/.test(env.ENC_KEY || '')) throw new Error('ENC_KEY_INVALID'); return crypto.subtle.importKey('raw', new Uint8Array(env.ENC_KEY.match(/../g).map(x => parseInt(x, 16))), 'AES-GCM', false, ['encrypt', 'decrypt']); }
 async function encrypt(env, s) { const iv = rand(12); return b64(iv) + '.' + b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(env), te.encode(s))); }
 async function decrypt(env, s) { const [iv, d] = s.split('.'); return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, await aesKey(env), unb64(d))); }
 const sha = async (s) => hex(await crypto.subtle.digest('SHA-256', te.encode(s)));
@@ -187,7 +187,8 @@ const listRouters = async ({ env, user }) => J((await all(env, 'SELECT * FROM ro
 async function addRouter({ env, user, body: b }) {
   const name = str(b?.name, 1, 60), host = str(b?.host, 3, 255), un = str(b?.username, 1, 60), port = num(b?.port ?? 443);
   if (!name || !host || !un || !(port > 0 && port < 65536) || typeof b.password !== 'string') return E('Fill in name, host, username and password');
-  const r = await run(env, 'INSERT INTO routers(org_id,name,host,port,username,password_enc) VALUES(?,?,?,?,?,?)', user.org, name, host, port, un, await encrypt(env, b.password));
+  let enc; try { enc = await encrypt(env, b.password); } catch (e) { console.error(e); return E('Server setup incomplete: the ENC_KEY secret is missing or not 64 hex characters. Run: openssl rand -hex 32 , then: wrangler secret put ENC_KEY , then wrangler deploy.', 500); }
+  const r = await run(env, 'INSERT INTO routers(org_id,name,host,port,username,password_enc) VALUES(?,?,?,?,?,?)', user.org, name, host, port, un, enc);
   return J(safeR(await first(env, 'SELECT * FROM routers WHERE id=?', r.meta.last_row_id)), 201);
 }
 async function delRouter({ env, user, params }) { const r = await run(env, 'DELETE FROM routers WHERE id=? AND org_id=?', +params[0], user.org); return r.meta.changes ? J({ ok: true }) : E('Not found', 404); }
