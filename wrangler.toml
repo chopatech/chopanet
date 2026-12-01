@@ -15,7 +15,7 @@ database_id = "81505ee5-e97f-4aa5-9fca-e9d52190d0f9"
 
 [vars]
 PAYMENTS_PROVIDER = "live"   # "mock" = auto-confirm for local testing ONLY (anything other than "mock" is treated as live)
-INFINITYPAY_MERCHANT_ID = ""  # UUID from your Infinity Pay dashboard (not secret)
+INFINITYPAY_MERCHANT_ID = "27888393"  # UUID from your Infinity Pay dashboard (not secret)
 APP_URL = "https://chopatech.com"
 
 # Secrets (never put in this file):
