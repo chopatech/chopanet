@@ -1,11 +1,19 @@
-<!-- Upload as hotspot/login.html on the MikroTik (Files -> hotspot/), replacing the default.
-     Change ROUTER_ID to this router's id (the number in https://chopatech.com/portal.html?r=ID). -->
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WiFi</title></head><body>
-<script>
-location.replace("https://chopatech.com/portal.html?r=2"
-  + "&login=" + encodeURIComponent("$(link-login-only)")
-  + "&dst=" + encodeURIComponent("$(link-orig)")
-  + "&error=" + encodeURIComponent("$(error)"));
-</script>
-<noscript><a href="https://chopatech.com/portal.html?r=2">Open WiFi portal</a></noscript>
-</body></html>
+
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ChopaTech WiFi</title>
+    <meta http-equiv="refresh" content="0;url=https://chopatech.com/portal.html?r=2">
+</head>
+<body>
+    <p>Connecting to ChopaTech WiFi Portal...</p>
+    <script>
+        window.location.replace(
+            "https://chopatech.com/portal.html?r=2"
+        );
+    </script>
+</body>
+</html>
+
