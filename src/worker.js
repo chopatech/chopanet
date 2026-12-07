@@ -100,16 +100,22 @@ async function confirm(env, ref, paidAmount) {
 // ---------- Infinity Pay (https://infinitypay.me/developers) ----------
 const ipBase = (env) => env.INFINITYPAY_BASE || 'https://api.infinitypay.me';
 async function ipCall(env, method, path, body, idem) {
+  if (!env.INFINITYPAY_API_KEY) throw new Error('INFINITYPAY_API_KEY is not configured');
   const res = await fetch(ipBase(env) + path, { method, signal: AbortSignal.timeout(10000), body: body ? JSON.stringify(body) : undefined,
     headers: { Authorization: 'Bearer ' + env.INFINITYPAY_API_KEY, 'Content-Type': 'application/json', ...(idem ? { 'Idempotency-Key': idem } : {}) } });
   const d = await res.json().catch(() => ({}));
-  if (!res.ok || d.success === false) throw new Error(d.error?.message || d.message || `Infinity Pay answered ${res.status}`);
+  if (!res.ok || d.success === false) {
+    const err = new Error(d.error?.message || d.message || `InfinityPay HTTP ${res.status}`);
+    err.providerCode = d.error?.code || d.code || `HTTP_${res.status}`;
+    err.httpStatus = res.status;
+    throw err;
+  }
   return d.data || d;
 }
 async function reconcile(env, p) { // catch-up when a webhook was missed: ask Infinity Pay directly (only "successful" counts as paid)
   if (!p.provider_ref) return p;
   try {
-    const c = await ipCall(env, 'GET', `/v1/collections/${encodeURIComponent(p.provider_ref)}?merchant_id=${encodeURIComponent(env.INFINITYPAY_MERCHANT_ID)}`);
+    const c = await ipCall(env, 'GET', `/v1/collections/${encodeURIComponent(p.provider_ref)}`);
     if (c.status === 'successful') return await confirm(env, p.reference, c.amount ?? c.gross_amount);
     if (c.status === 'failed' || c.status === 'cancelled') { await run(env, `UPDATE payments SET status='failed' WHERE id=? AND status='pending'`, p.id); return await first(env, 'SELECT * FROM payments WHERE id=?', p.id); }
   } catch (e) { console.error('reconcile', e.message); }
@@ -238,6 +244,10 @@ async function checkout({ env, body: b }) {
   const r = await first(env, 'SELECT * FROM routers WHERE id=?', num(b?.router_id));
   const pkg = r && await first(env, 'SELECT * FROM packages WHERE id=? AND org_id=? AND active=1', num(b?.package_id), r.org_id); // price from DB, never client
   if (!pkg) return E('Kifurushi hakipatikani', 404);
+  // InfinityPay requires at least TZS 1,000 for Tigo/Mixx prefixes 065, 067, 071 and 077.
+  const national = phone.slice(3);
+  if (/^(65|67|71|77)/.test(national) && pkg.price < 1000)
+    return E('Kwa namba za Tigo/Mixx, malipo ya chini ni TZS 1,000. Chagua kifurushi cha TZS 1,000 au zaidi.', 400);
   if (pkg.price === 0 && await first(env, `SELECT 1 FROM payments WHERE phone=? AND package_id=? AND created_at>datetime('now','-1 day')`, phone, pkg.id)) return E('Umeshatumia kifurushi hiki cha bure leo. Jaribu kesho au chagua kifurushi kingine.', 429);
   const recent = await first(env, `SELECT COUNT(*) n FROM payments WHERE phone=? AND status='pending' AND created_at>datetime('now','-10 minutes')`, phone);
   if (recent.n >= 3) return E('Maombi mengi ya malipo kwa namba hii. Thibitisha kwenye simu yako au subiri dakika chache.', 429);
@@ -246,14 +256,22 @@ async function checkout({ env, body: b }) {
   if (pkg.price === 0) { await confirm(env, ref, 0); return J({ reference: ref, amount: 0 }, 202); } // free trial: once per phone per day, no payment
   if (usesMock(env)) return J({ reference: ref, amount: pkg.price }, 202);
   try {
-    const c = await ipCall(env, 'POST', '/v1/collections/wallet-push', { merchant_id: env.INFINITYPAY_MERCHANT_ID, amount: pkg.price, currency: 'TZS', phone,
+    const c = await ipCall(env, 'POST', '/v1/collections/wallet-push', { amount: `${pkg.price}.00`, currency: 'TZS', phone,
       customer_name: 'WiFi customer', reference: ref, description: `WiFi ${pkg.name}` }, ref);
-    await run(env, 'UPDATE payments SET provider_ref=? WHERE id=?', c.collection_id || null, ins.meta.last_row_id);
+    if (!c.collection_id) throw new Error('InfinityPay did not return a collection_id');
+    await run(env, 'UPDATE payments SET provider_ref=? WHERE id=?', c.collection_id, ins.meta.last_row_id);
     return J({ reference: ref, amount: pkg.price }, 202);
   } catch (e) {
-    console.error('checkout push failed', e.message);
+    console.error('checkout push failed', { message: e.message, code: e.providerCode || 'UNKNOWN', status: e.httpStatus || 0 });
     await run(env, `UPDATE payments SET status='failed' WHERE id=?`, ins.meta.last_row_id);
-    return E('Imeshindikana kutuma ombi la malipo. Tafadhali jaribu tena.', 502);
+    const safeMessage = e.providerCode === 'AMOUNT_BELOW_OPERATOR_MINIMUM'
+      ? 'Kiasi hiki ni kidogo kwa mtandao wako wa simu. Chagua kifurushi cha bei ya juu.'
+      : e.providerCode === 'insufficient_scope' || e.httpStatus === 403
+        ? 'Huduma ya malipo haijawezeshwa kikamilifu. Tafadhali wasiliana na msimamizi wa WiFi.'
+        : e.httpStatus === 401
+          ? 'Huduma ya malipo haijaunganishwa vizuri. Tafadhali wasiliana na msimamizi wa WiFi.'
+          : 'Ombi la malipo limekataliwa. Tafadhali jaribu tena au wasiliana na msimamizi wa WiFi.';
+    return E(safeMessage, 502);
   }
 }
 async function payStatus({ env, params }) {
@@ -266,17 +284,33 @@ async function payStatus({ env, params }) {
   const v = p.voucher_id && await first(env, 'SELECT code FROM vouchers WHERE id=?', p.voucher_id);
   return J({ status: p.status, voucher: v ? v.code : null });
 }
-async function webhook({ env, raw, req }) { // Infinity Pay: X-Infinity-Signature = HMAC-SHA256 hex of the raw body, keyed with the webhook signing secret
-  if (!env.WEBHOOK_SECRET) return E('Webhook not configured', 503);
-  const want = hex(await hmac(env.WEBHOOK_SECRET, raw)), got = (req.headers.get('X-Infinity-Signature') || '').toLowerCase();
-  if (want.length !== got.length || want.split('').reduce((a, c, i) => a | (c.charCodeAt(0) ^ got.charCodeAt(i)), 0)) return E('Bad signature', 401);
+async function webhook({ env, raw, req }) {
   let e; try { e = JSON.parse(raw); } catch { return E('Bad JSON'); }
-  const d = e.data && typeof e.data === 'object' ? { ...e.data, event: e.event ?? e.data.event } : e, ref = d.merchant_reference || d.reference, ev = String(d.event || req.headers.get('X-Infinity-Event') || '');
-  if (typeof ref !== 'string') return E('Bad payload');
-  if (/^collection\.success(ful)?$/.test(ev) || (ev === '' && d.status === 'successful')) await confirm(env, ref, d.amount ?? d.gross_amount);
-  else if (/^collection\.(failed|cancelled)$/.test(ev)) await run(env, `UPDATE payments SET status='failed' WHERE reference=? AND status='pending'`, ref);
-  else if (ev === 'collection.reversed') { console.error('PAYMENT REVERSED', ref); await run(env, `UPDATE payments SET status='reversed' WHERE reference=? AND status='paid'`, ref); }
-  return J({ ok: true }); // 2xx = delivered; unknown events are acknowledged and ignored
+  // InfinityPay's dashboard test events and sandbox events must never issue real vouchers.
+  if (e.test === true || e.sandbox === true) return J({ ok: true, ignored: true });
+  const signature = (req.headers.get('X-Infinity-Signature') || '').toLowerCase();
+  if (signature) {
+    if (!env.WEBHOOK_SECRET) return E('Webhook signature received but WEBHOOK_SECRET is not configured', 503);
+    const want = hex(await hmac(env.WEBHOOK_SECRET, raw));
+    if (want.length !== signature.length || want.split('').reduce((a, c, i) => a | (c.charCodeAt(0) ^ signature.charCodeAt(i)), 0)) return E('Bad signature', 401);
+  }
+  const ref = e.merchant_reference || e.reference;
+  const event = String(e.event || req.headers.get('X-Infinity-Event') || '');
+  if (typeof ref !== 'string') return J({ ok: true, ignored: true });
+  // Unsigned webhook delivery is verified against InfinityPay directly before fulfilment.
+  if (!signature && e.collection_id && env.INFINITYPAY_API_KEY) {
+    try {
+      const verified = await ipCall(env, 'GET', `/v1/collections/${encodeURIComponent(e.collection_id)}`);
+      if (verified.status === 'successful') await confirm(env, verified.reference || ref, verified.amount ?? verified.gross_amount);
+      else if (verified.status === 'failed') await run(env, `UPDATE payments SET status='failed' WHERE reference=? AND status='pending'`, verified.reference || ref);
+    } catch (err) { console.error('webhook verification failed', err.message); }
+    return J({ ok: true });
+  }
+  if (!signature) return E('Webhook cannot be verified', 401);
+  if (/^collection\.success(ful)?$/.test(event)) await confirm(env, ref, e.amount ?? e.gross_amount);
+  else if (/^collection\.failed$/.test(event)) await run(env, `UPDATE payments SET status='failed' WHERE reference=? AND status='pending'`, ref);
+  else if (event === 'collection.reversed') { console.error('PAYMENT REVERSED', ref); await run(env, `UPDATE payments SET status='reversed' WHERE reference=? AND status='paid'`, ref); }
+  return J({ ok: true });
 }
 
 async function activeR({ env, user, params }) {

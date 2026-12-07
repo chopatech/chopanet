@@ -1,19 +1,24 @@
-
 <!DOCTYPE html>
 <html>
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>ChopaTech WiFi</title>
-    <meta http-equiv="refresh" content="0;url=https://chopatech.com/portal.html?r=2">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>ChopaNet WiFi</title>
 </head>
 <body>
-    <p>Connecting to ChopaTech WiFi Portal...</p>
+    <p>Opening ChopaNet WiFi Portal...</p>
     <script>
-        window.location.replace(
+        // Pass the MikroTik login endpoint and original destination to the portal.
+        // The portal needs these values to submit the voucher back to this router.
+        location.replace(
             "https://chopatech.com/portal.html?r=2"
+            + "&login=" + encodeURIComponent("$(link-login-only)")
+            + "&dst=" + encodeURIComponent("$(link-orig)")
+            + "&error=" + encodeURIComponent("$(error)")
         );
     </script>
+    <noscript>
+        <a href="https://chopatech.com/portal.html?r=2">Open ChopaNet WiFi Portal</a>
+    </noscript>
 </body>
 </html>
-
