@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="sw"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>WiFi</title><meta name="theme-color" content="#0a2a73">
+<title>WiFi</title><meta name="theme-color" content="#0a2a73"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
 <style>
 /* No external fonts/images on purpose: before login the phone can only reach the walled garden. */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -125,8 +125,8 @@ function setMode() {
   document.querySelectorAll(".pk").forEach(b => b.classList.toggle("on", +b.dataset.id === pk));
 }
 
-Api.pub.get("/pay/packages/" + rid).then(d => {
-  pkgs = d.packages; $("brand").textContent = d.brand || d.hotspot; document.title = d.brand || d.hotspot; if (d.welcome) $("sub").textContent = d.welcome;
+Api.pub.get("/pay/packages/" + rid + "?pv=20261208-3&_=" + Date.now()).then(d => {
+  pkgs = Array.isArray(d.packages) ? d.packages : []; $("brand").textContent = d.brand || d.hotspot; document.title = d.brand || d.hotspot; if (d.welcome) $("sub").textContent = d.welcome;
   $("list").innerHTML = pkgs.map(p => { const [n, u] = dur(p.duration_minutes);
     return `<button class="pk" type="button" data-id="${p.id}"><span><div class="n">${n}</div><div class="u">${u}</div></span><div class="nm">${esc(p.name)}</div><span class="pill">${p.price === 0 ? "FREE" : `<small>TZS</small>${p.price.toLocaleString()}`}</span></button>`; }).join("")
     || '<p style="grid-column:1/-1;text-align:center;color:#4b5f8a">Hakuna vifurushi kwa sasa.</p>';

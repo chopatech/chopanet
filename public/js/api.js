@@ -1,7 +1,7 @@
 async function req(path, method = "GET", body, auth = true) {
   const h = { "Content-Type": "application/json" }, t = localStorage.getItem("chopa_token");
   if (auth && t) h.Authorization = "Bearer " + t;
-  const r = await fetch("/api" + path, { method, headers: h, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch("/api" + path, { method, headers: { ...h, "Cache-Control": "no-cache" }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
   const d = await r.json().catch(() => ({}));
   if (r.status === 401 && auth) { localStorage.removeItem("chopa_token"); location.href = "login.html"; }
   if (!r.ok) throw new Error(d.error || "Something went wrong");

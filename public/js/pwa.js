@@ -1,4 +1,4 @@
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js?v=20261208-3", { updateViaCache: "none" }).then(reg => reg.update()).catch(() => {});
 let ev; addEventListener("beforeinstallprompt", e => { e.preventDefault(); ev = e; if (localStorage.getItem("chopa_noinstall")) return;
   const d = document.createElement("div"); d.className = "install noprint";
   d.innerHTML = '<img src="/icon-192.png" alt=""><div><b>Install Chopanet</b><small>Sakinisha kwenye simu</small></div><button class="btn sm" id="ib">Install</button><button class="btn ghost sm" id="ix">×</button>';
