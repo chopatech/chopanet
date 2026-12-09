@@ -157,9 +157,13 @@ function wait(ref, phone) {
   $("f").hidden = true; $("wait").hidden = false; $("chk").hidden = true; let tries = 0;
   const poll = async () => {
     const s = await Api.pub.get("/pay/status/" + ref).catch(() => ({}));
-    if (s.status === "paid" && s.voucher) { clearInterval(timer); return finish(s.voucher, phone); }
+    if (s.status === "paid" && s.voucher && s.router_ready !== false) { clearInterval(timer); return finish(s.voucher, phone); }
+    if (s.status === "paid" && s.voucher && s.router_ready === false) {
+      $("wait").querySelector("b").textContent = "Malipo yamepokelewa — tunaunganisha vocha kwenye router";
+      $("wait").querySelector("p").textContent = "Tafadhali subiri. Mfumo unajaribu tena kutuma vocha kwenye MikroTik.";
+    }
     if (s.status === "failed" || s.status === "reversed") { clearInterval(timer); $("wait").hidden = true; $("f").hidden = false; busy = false; $("go").disabled = false; return msg("Malipo hayakukamilika. Tafadhali jaribu tena."); }
-    if (++tries > 90) { clearInterval(timer); $("chk").hidden = false; }
+    if (++tries > 90) { clearInterval(timer); $("chk").textContent = "Angalia tena / jaribu kuunganisha"; $("chk").hidden = false; }
   };
   $("chk").onclick = () => { $("chk").hidden = true; tries = 60; timer = setInterval(poll, 2000); poll(); };
   timer = setInterval(poll, 2000);

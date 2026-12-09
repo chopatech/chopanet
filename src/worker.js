@@ -72,7 +72,7 @@ async function newVoucher(env, org, pkg, router, payment = null) {
 async function push(env, v) {
   if (!v.router_id) return;
   const r = await first(env, 'SELECT * FROM routers WHERE id=?', v.router_id), p = await first(env, 'SELECT * FROM packages WHERE id=?', v.package_id);
-  const body = { name: v.code, password: v.code, profile: p.profile, 'limit-uptime': uptime(p.duration_minutes), comment: 'chopatech:' + v.id };
+  const body = { name: v.code, password: v.code, profile: p.profile, 'limit-uptime': uptime(p.duration_minutes), comment: 'chopatech:' + v.id, 'shared-users': 1 };
   if (p.data_mb) body['limit-bytes-total'] = String(p.data_mb * 1048576);
   try { await ros(env, r, 'PUT', '/ip/hotspot/user', body); await run(env, 'UPDATE vouchers SET pushed=1,push_error=NULL WHERE id=?', v.id); }
   catch (e) { await run(env, 'UPDATE vouchers SET push_error=? WHERE id=?', String(e.message).slice(0, 200), v.id); }
@@ -178,13 +178,13 @@ async function dashboard({ env, user: { org } }) {
     routersOnline: await n(`SELECT COUNT(*) n FROM routers WHERE org_id=? AND status='online'`),
     packages: await n('SELECT COUNT(*) n FROM packages WHERE org_id=? AND active=1'),
     business: (await first(env, 'SELECT name FROM orgs WHERE id=?', org)).name,
-    revenueYesterday: await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours','-1 day')`),
-    salesToday: await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`),
+    revenueYesterday: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours','-1 day')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')=date('now','+3 hours','-1 day')`)),
+    salesToday: (await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`)) + (await n(`SELECT COUNT(*) n FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')=date('now','+3 hours')`)),
     pending: await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='pending'`),
     vcount: Object.fromEntries((await all(env, 'SELECT status,COUNT(*) n FROM vouchers WHERE org_id=? GROUP BY status', org)).map(r => [r.status, r.n])),
     vouchersUnused: await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND status='unused'`),
-    revenueToday: await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`),
-    revenueMonth: await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND paid_at>=datetime(date('now','+3 hours','start of month'),'-3 hours')`),
+    revenueToday: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')=date('now','+3 hours')`)),
+    revenueMonth: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND paid_at>=datetime(date('now','+3 hours','start of month'),'-3 hours')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales WHERE org_id=? AND sold_at>=datetime(date('now','+3 hours','start of month'),'-3 hours')`)),
     salesByDay: await all(env, `SELECT date(paid_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND paid_at>=datetime(date('now','+3 hours','-13 days'),'-3 hours') GROUP BY day ORDER BY day`, org),
   });
 }
@@ -211,7 +211,7 @@ async function addPk({ env, user, body: b }) {
   return J(await first(env, 'SELECT * FROM packages WHERE id=?', r.meta.last_row_id), 201);
 }
 async function delPk({ env, user, params }) { const r = await run(env, 'UPDATE packages SET active=0 WHERE id=? AND org_id=?', +params[0], user.org); return r.meta.changes ? J({ ok: true }) : E('Not found', 404); }
-const listV = async ({ env, user, url }) => J(await all(env, `SELECT v.*,p.name package FROM vouchers v JOIN packages p ON p.id=v.package_id WHERE v.org_id=? ORDER BY v.id DESC LIMIT 300`, user.org));
+const listV = async ({ env, user }) => J(await all(env, `SELECT v.*,p.name package FROM vouchers v JOIN packages p ON p.id=v.package_id WHERE v.org_id=? ORDER BY v.id DESC LIMIT 300`, user.org));
 async function genV({ env, user, body: b }) {
   const count = num(b?.count), pid = num(b?.package_id), rid = b?.router_id == null ? null : num(b.router_id);
   if (!(count >= 1 && count <= 100) || !pid) return E('Pick a package and a count between 1 and 100');
@@ -221,6 +221,67 @@ async function genV({ env, user, body: b }) {
   for (let i = 0; i < count; i++) { const v = await newVoucher(env, user.org, pid, rid); await push(env, v); out.push(await first(env, 'SELECT * FROM vouchers WHERE id=?', v.id)); }
   return J(out, 201);
 }
+// MikroTik on-login callback: automatically record dashboard vouchers as cash sales.
+// InfinityPay vouchers have payment_id set, so they are deliberately excluded.
+async function hotspotLogin({ env, url }) {
+  const routerId = num(Number(url.searchParams.get('r')));
+  const voucherCode = str(url.searchParams.get('u'), 4, 40);
+  const secret = url.searchParams.get('k') || '';
+  if (!env.HOTSPOT_EVENT_SECRET || secret !== env.HOTSPOT_EVENT_SECRET) return E('Unauthorized', 401);
+  if (!routerId || !voucherCode) return E('Missing router or voucher', 400);
+  const v = await first(env, `SELECT v.id,v.org_id,v.package_id,v.payment_id,v.status,p.price
+    FROM vouchers v JOIN packages p ON p.id=v.package_id
+    WHERE v.router_id=? AND v.code=?`, routerId, voucherCode);
+  if (!v) return E('Voucher not found for this router', 404);
+  // Only dashboard-created vouchers are cash sales. Never alter InfinityPay records.
+  if (v.payment_id !== null) return J({ ok: true, recorded: false, reason: 'online_payment' });
+  if (v.suspended) return E('Voucher has been suspended by the administrator', 403);
+  if (v.status === 'revoked' || v.status === 'expired') return E('Voucher is not valid', 409);
+  if (v.price > 0) {
+    const reference = 'CASH-' + v.id;
+    await run(env, `INSERT OR IGNORE INTO voucher_sales(org_id,voucher_id,package_id,amount,method,reference,sold_by)
+      VALUES(?,?,?,?,'cash',?,NULL)`, v.org_id, v.id, v.package_id, v.price, reference);
+  }
+  if (v.status === 'unused') await run(env, `UPDATE vouchers SET status='active' WHERE id=? AND status='unused'`, v.id);
+  return J({ ok: true, recorded: v.price > 0, voucher: voucherCode });
+}
+
+async function sellV({ env, user, params }) {
+  const id = num(+params[0]);
+  const v = await first(env, `SELECT v.*,p.price,p.name package FROM vouchers v JOIN packages p ON p.id=v.package_id WHERE v.id=? AND v.org_id=?`, id, user.org);
+  if (!v) return E('Voucher not found', 404);
+  if (v.status === 'revoked' || v.status === 'expired') return E('This voucher cannot be sold');
+  const existing = await first(env, 'SELECT * FROM voucher_sales WHERE voucher_id=?', id);
+  if (existing) return E('This voucher has already been recorded as sold', 409);
+  const amount = v.price;
+  if (!(amount > 0)) return E('Free packages cannot be recorded as cash sales');
+  const reference = 'CASH-' + v.id + '-' + crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase();
+  await run(env, `INSERT INTO voucher_sales(org_id,voucher_id,package_id,amount,method,reference,sold_by) VALUES(?,?,?,?,'cash',?,?)`, user.org, v.id, v.package_id, amount, reference, user.id);
+  return J({ ok: true, reference, amount, method: 'cash' }, 201);
+}
+async function setVoucherSuspended({ env, user, params }, suspended) {
+  const id = num(+params[0]);
+  const v = await first(env, 'SELECT * FROM vouchers WHERE id=? AND org_id=?', id, user.org);
+  if (!v) return E('Voucher not found', 404);
+  if (v.status === 'revoked' || v.status === 'expired') return E('Expired or revoked vouchers cannot be changed', 409);
+  if (v.router_id && v.pushed) {
+    const r = await first(env, 'SELECT * FROM routers WHERE id=? AND org_id=?', v.router_id, user.org);
+    if (!r) return E('Router not found', 404);
+    try {
+      const users = await ros(env, r, 'GET', `/ip/hotspot/user?name=${encodeURIComponent(v.code)}`);
+      if (!users.length) return E('Voucher user is missing on the router', 404);
+      await ros(env, r, 'PATCH', `/ip/hotspot/user/${encodeURIComponent(users[0]['.id'])}`, { disabled: suspended ? 'true' : 'false' });
+      if (suspended) {
+        const active = await ros(env, r, 'GET', `/ip/hotspot/active?user=${encodeURIComponent(v.code)}`);
+        for (const a of active) await ros(env, r, 'DELETE', `/ip/hotspot/active/${a['.id']}`);
+      }
+    } catch (e) { return E('Could not update MikroTik: ' + e.message, 502); }
+  }
+  await run(env, 'UPDATE vouchers SET suspended=? WHERE id=? AND org_id=?', suspended ? 1 : 0, id, user.org);
+  return J({ ok: true, suspended });
+}
+async function suspendV(c) { return setVoucherSuspended(c, true); }
+async function resumeV(c) { return setVoucherSuspended(c, false); }
 async function revokeV({ env, user, params }) {
   const v = await first(env, 'SELECT * FROM vouchers WHERE id=? AND org_id=?', +params[0], user.org); if (!v) return E('Not found', 404);
   if (v.router_id && v.pushed) {
@@ -281,36 +342,41 @@ async function payStatus({ env, params }) {
     if (usesMock(env)) { if (age > 2000) p = await confirm(env, p.reference); } // testing only
     else if (age > 20000) p = await reconcile(env, p);
   } else if (p.status === 'paid') p = await ensureVoucher(env, p); // heals a missed voucher/push
-  const v = p.voucher_id && await first(env, 'SELECT code FROM vouchers WHERE id=?', p.voucher_id);
-  return J({ status: p.status, voucher: v ? v.code : null });
+  const v = p.voucher_id && await first(env, 'SELECT code,router_id,pushed,push_error FROM vouchers WHERE id=?', p.voucher_id);
+  return J({ status: p.status, voucher: v ? v.code : null,
+    router_ready: !!v && (!v.router_id || !!v.pushed), push_error: v?.push_error || null });
 }
-async function webhook({ env, raw, req }) {
+async function processWebhookEvent(env, e, ref, event) {
+  // Signature is checked before this function is scheduled. All processing is
+  // idempotent: duplicate InfinityPay deliveries cannot issue duplicate vouchers.
+  if (typeof ref !== 'string') return;
+  if (/^collection\.success(ful)?$/.test(event)) {
+    await confirm(env, ref, e.amount ?? e.gross_amount);
+  } else if (/^collection\.failed$/.test(event)) {
+    await run(env, `UPDATE payments SET status='failed' WHERE reference=? AND status='pending'`, ref);
+  } else if (event === 'collection.reversed') {
+    console.error('PAYMENT REVERSED', ref);
+    await run(env, `UPDATE payments SET status='reversed' WHERE reference=? AND status='paid'`, ref);
+  }
+}
+async function webhook({ env, raw, req, ctx }) {
   let e; try { e = JSON.parse(raw); } catch { return E('Bad JSON'); }
-  // InfinityPay's dashboard test events and sandbox events must never issue real vouchers.
+  // InfinityPay test deliveries must never issue real vouchers.
   if (e.test === true || e.sandbox === true) return J({ ok: true, ignored: true });
   const signature = (req.headers.get('X-Infinity-Signature') || '').toLowerCase();
-  if (signature) {
-    if (!env.WEBHOOK_SECRET) return E('Webhook signature received but WEBHOOK_SECRET is not configured', 503);
-    const want = hex(await hmac(env.WEBHOOK_SECRET, raw));
-    if (want.length !== signature.length || want.split('').reduce((a, c, i) => a | (c.charCodeAt(0) ^ signature.charCodeAt(i)), 0)) return E('Bad signature', 401);
-  }
+  if (!env.WEBHOOK_SECRET || !signature) return E('Webhook signature is not configured', 503);
+  const want = hex(await hmac(env.WEBHOOK_SECRET, raw));
+  if (want.length !== signature.length || want.split('').reduce((a, c, i) => a | (c.charCodeAt(0) ^ signature.charCodeAt(i)), 0))
+    return E('Bad signature', 401);
+
   const ref = e.merchant_reference || e.reference;
   const event = String(e.event || req.headers.get('X-Infinity-Event') || '');
-  if (typeof ref !== 'string') return J({ ok: true, ignored: true });
-  // Unsigned webhook delivery is verified against InfinityPay directly before fulfilment.
-  if (!signature && e.collection_id && env.INFINITYPAY_API_KEY) {
-    try {
-      const verified = await ipCall(env, 'GET', `/v1/collections/${encodeURIComponent(e.collection_id)}`);
-      if (verified.status === 'successful') await confirm(env, verified.reference || ref, verified.amount ?? verified.gross_amount);
-      else if (verified.status === 'failed') await run(env, `UPDATE payments SET status='failed' WHERE reference=? AND status='pending'`, verified.reference || ref);
-    } catch (err) { console.error('webhook verification failed', err.message); }
-    return J({ ok: true });
-  }
-  if (!signature) return E('Webhook cannot be verified', 401);
-  if (/^collection\.success(ful)?$/.test(event)) await confirm(env, ref, e.amount ?? e.gross_amount);
-  else if (/^collection\.failed$/.test(event)) await run(env, `UPDATE payments SET status='failed' WHERE reference=? AND status='pending'`, ref);
-  else if (event === 'collection.reversed') { console.error('PAYMENT REVERSED', ref); await run(env, `UPDATE payments SET status='reversed' WHERE reference=? AND status='paid'`, ref); }
-  return J({ ok: true });
+  // Acknowledge quickly. Voucher creation and MikroTik REST calls can take
+  // longer than InfinityPay's webhook timeout, so continue them in waitUntil.
+  ctx.waitUntil(processWebhookEvent(env, e, ref, event).catch(err => {
+    console.error('webhook background processing failed', { message: err.message, event, collection_id: e.collection_id || null });
+  }));
+  return J({ ok: true, accepted: true });
 }
 
 async function activeR({ env, user, params }) {
@@ -356,7 +422,7 @@ async function syncV({ env, user }) { // pull real usage from the routers into v
     const vs = await all(env, `SELECT * FROM vouchers WHERE org_id=? AND router_id=? AND pushed=1 AND status IN ('unused','active','used')`, user.org, r.id); if (!vs.length) continue;
     try {
       const users = new Map((await ros(env, r, 'GET', '/ip/hotspot/user')).map(u => [u.name, u])), act = new Set((await ros(env, r, 'GET', '/ip/hotspot/active')).map(a => a.user));
-      for (const v of vs) { const u = users.get(v.code); const st = !u ? 'expired' : act.has(v.code) ? 'active' : (u.uptime && u.uptime !== '0s') ? 'used' : 'unused';
+      for (const v of vs) { const u = users.get(v.code); let st; if (!u) st = v.status === 'used' || v.status === 'active' ? 'expired' : 'expired'; else if (act.has(v.code)) st = 'active'; else if ((u.uptime && u.uptime !== '0s') || ['used','active'].includes(v.status)) st = 'used'; else st = v.status === 'used' ? 'used' : 'unused';
         if (st !== v.status) { await run(env, 'UPDATE vouchers SET status=? WHERE id=?', st, v.id); updated++; } }
     } catch { failed++; }
   }
@@ -364,21 +430,22 @@ async function syncV({ env, user }) { // pull real usage from the routers into v
 }
 async function reports({ env, user: { org }, url }) {
   const days = Math.min(Math.max(+url.searchParams.get('days') || 14, 1), 365), from = `-${days - 1} days`;
-  const tot = await first(env, `SELECT COALESCE(SUM(amount),0) revenue,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')>=date('now','+3 hours',?)`, org, from);
+  const a = await first(env, `SELECT COALESCE(SUM(amount),0) revenue,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')>=date('now','+3 hours',?)`, org, from); const b = await first(env, `SELECT COALESCE(SUM(amount),0) revenue,COUNT(*) sales FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')>=date('now','+3 hours',?)`, org, from); const tot = { revenue: a.revenue + b.revenue, sales: a.sales + b.sales }; 
   return J({ days, ...tot,
-    byDay: await all(env, `SELECT date(paid_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY day ORDER BY day`, org, from),
+    byDay: await all(env, `SELECT day,SUM(total) total,SUM(sales) sales FROM (SELECT date(paid_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY day UNION ALL SELECT date(sold_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY day) GROUP BY day ORDER BY day`, org, from, org, from),
     byPlan: await all(env, `SELECT k.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN packages k ON k.id=p.package_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND amount>0 AND date(p.paid_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY k.id ORDER BY total DESC LIMIT 5`, org, from),
     byRouter: await all(env, `SELECT r.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN routers r ON r.id=p.router_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND amount>0 AND date(p.paid_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY r.id ORDER BY total DESC LIMIT 5`, org, from) });
 }
 const ADM = ['owner', 'admin'], STAFF = ['owner', 'admin', 'manager', 'cashier'];
 const routes = [
+  ['GET', /^\/api\/hotspot\/login$/, hotspotLogin],
   ['POST', /^\/api\/auth\/register$/, register], ['POST', /^\/api\/auth\/login$/, login],
   ['POST', /^\/api\/auth\/forgot-password$/, forgot], ['POST', /^\/api\/auth\/reset-password$/, reset],
   ['GET', /^\/api\/auth\/me$/, me, true], ['GET', /^\/api\/dashboard$/, dashboard, true],
   ['GET', /^\/api\/routers$/, listRouters, true], ['POST', /^\/api\/routers$/, addRouter, ADM],
   ['DELETE', /^\/api\/routers\/(\d+)$/, delRouter, ADM], ['POST', /^\/api\/routers\/(\d+)\/test$/, testRouter, [...ADM, 'technician']],
   ['GET', /^\/api\/routers\/(\d+)\/active$/, activeR, [...ADM, 'technician', 'manager']], ['GET', /^\/api\/packages$/, listPk, true], ['POST', /^\/api\/packages$/, addPk, ADM], ['DELETE', /^\/api\/packages\/(\d+)$/, delPk, ADM],
-  ['GET', /^\/api\/vouchers$/, listV, true], ['POST', /^\/api\/vouchers\/generate$/, genV, STAFF], ['POST', /^\/api\/vouchers\/(\d+)\/revoke$/, revokeV, STAFF],
+  ['GET', /^\/api\/vouchers$/, listV, true], ['POST', /^\/api\/vouchers\/generate$/, genV, STAFF], ['POST', /^\/api\/vouchers\/(\d+)\/sell$/, sellV, STAFF], ['POST', /^\/api\/vouchers\/(\d+)\/suspend$/, suspendV, STAFF], ['POST', /^\/api\/vouchers\/(\d+)\/resume$/, resumeV, STAFF], ['POST', /^\/api\/vouchers\/(\d+)\/revoke$/, revokeV, STAFF],
   ['GET', /^\/api\/payments$/, listPay, STAFF],
   ['GET', /^\/api\/settings$/, settingsGet, true], ['PUT', /^\/api\/settings$/, settingsPut, ADM], ['PUT', /^\/api\/profile$/, profilePut, true], ['POST', /^\/api\/auth\/change-password$/, changePw, true], ['GET', /^\/api\/notifications$/, notifs, true], ['POST', /^\/api\/vouchers\/sync$/, syncV, STAFF], ['GET', /^\/api\/reports$/, reports, STAFF],
   ['GET', /^\/api\/pay\/packages\/(\d+)$/, portalPk], ['POST', /^\/api\/pay\/checkout$/, checkout],

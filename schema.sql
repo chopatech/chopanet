@@ -8,10 +8,14 @@ CREATE TABLE IF NOT EXISTS routers(id INTEGER PRIMARY KEY, org_id INTEGER NOT NU
 CREATE TABLE IF NOT EXISTS packages(id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, name TEXT NOT NULL, price INTEGER NOT NULL,
   duration_minutes INTEGER NOT NULL, data_mb INTEGER, profile TEXT NOT NULL DEFAULT 'default', active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS vouchers(id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, package_id INTEGER NOT NULL, router_id INTEGER, code TEXT NOT NULL UNIQUE,
-  status TEXT NOT NULL DEFAULT 'unused', pushed INTEGER NOT NULL DEFAULT 0, push_error TEXT, payment_id INTEGER, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+  status TEXT NOT NULL DEFAULT 'unused', pushed INTEGER NOT NULL DEFAULT 0, push_error TEXT, payment_id INTEGER, suspended INTEGER NOT NULL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE TABLE IF NOT EXISTS payments(id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, package_id INTEGER NOT NULL, router_id INTEGER, reference TEXT NOT NULL UNIQUE,
   provider_ref TEXT, phone TEXT NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', voucher_id INTEGER,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP, paid_at TEXT);
 CREATE INDEX IF NOT EXISTS i_v ON vouchers(org_id,status);
 CREATE INDEX IF NOT EXISTS i_p ON payments(org_id,status);
 CREATE TABLE IF NOT EXISTS settings(org_id INTEGER PRIMARY KEY, json TEXT NOT NULL DEFAULT '{}');
+
+-- Cash sales for vouchers generated from the dashboard. One sale per voucher.
+CREATE TABLE IF NOT EXISTS voucher_sales(id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, voucher_id INTEGER NOT NULL UNIQUE REFERENCES vouchers(id), package_id INTEGER NOT NULL, amount INTEGER NOT NULL CHECK(amount>=0), method TEXT NOT NULL DEFAULT 'cash', reference TEXT NOT NULL UNIQUE, sold_by INTEGER, sold_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS i_vs_org_date ON voucher_sales(org_id,sold_at);
