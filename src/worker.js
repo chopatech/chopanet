@@ -46,8 +46,9 @@ async function aesKey(env) { if (!/^[0-9a-fA-F]{64}$/.test(env.ENC_KEY || '')) t
 async function encrypt(env, s) { const iv = rand(12); return b64(iv) + '.' + b64(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(env), te.encode(s))); }
 async function decrypt(env, s) { const [iv, d] = s.split('.'); return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, await aesKey(env), unb64(d))); }
 const sha = async (s) => hex(await crypto.subtle.digest('SHA-256', te.encode(s)));
-const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const code = () => [...rand(8)].map(b => ALPHA[b % 32]).join('');
+// Customer vouchers are four numeric digits (0000-9999).
+// The vouchers.code UNIQUE constraint prevents collisions across the database.
+const code = () => { const b = rand(2); return String((((b[0] << 8) | b[1]) % 10000)).padStart(4, '0'); };
 const phoneTZ = (p) => { const d = String(p).replace(/\D/g, ''); return /^0[67]\d{8}$/.test(d) ? '255' + d.slice(1) : /^255[67]\d{8}$/.test(d) ? d : null; };
 
 // ---------- MikroTik (RouterOS v7 REST API over HTTPS) ----------
@@ -63,7 +64,7 @@ const uptime = (m) => `${Math.floor(m / 60)}h${m % 60 ? (m % 60) + 'm' : ''}`;
 
 // ---------- vouchers & payments ----------
 async function newVoucher(env, org, pkg, router, payment = null) {
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 100; i++) {
     try { const r = await run(env, 'INSERT INTO vouchers(org_id,package_id,router_id,code,payment_id) VALUES(?,?,?,?,?)', org, pkg, router, code(), payment);
       return first(env, 'SELECT * FROM vouchers WHERE id=?', r.meta.last_row_id); } catch (e) { if (!/UNIQUE/.test(e.message)) throw e; }
   }
@@ -72,7 +73,9 @@ async function newVoucher(env, org, pkg, router, payment = null) {
 async function push(env, v) {
   if (!v.router_id) return;
   const r = await first(env, 'SELECT * FROM routers WHERE id=?', v.router_id), p = await first(env, 'SELECT * FROM packages WHERE id=?', v.package_id);
-  const body = { name: v.code, password: v.code, profile: p.profile, 'limit-uptime': uptime(p.duration_minutes), comment: 'chopatech:' + v.id, 'shared-users': 1 };
+  // The four-digit token is the only customer-entered credential. RouterOS still
+  // expects a username field internally; use the token as the username and no password.
+  const body = { name: v.code, password: '', profile: p.profile, 'limit-uptime': uptime(p.duration_minutes), comment: 'chopatech:' + v.id, 'shared-users': 1 };
   if (p.data_mb) body['limit-bytes-total'] = String(p.data_mb * 1048576);
   try { await ros(env, r, 'PUT', '/ip/hotspot/user', body); await run(env, 'UPDATE vouchers SET pushed=1,push_error=NULL WHERE id=?', v.id); }
   catch (e) { await run(env, 'UPDATE vouchers SET push_error=? WHERE id=?', String(e.message).slice(0, 200), v.id); }

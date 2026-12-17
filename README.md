@@ -62,6 +62,15 @@ Add a Cloudflare WAF rate-limit rule on `/api/auth/*` and `/api/pay/checkout`.
 - Never upload `.wrangler/` state folders or local database/cache files to source control or share them in project archives.
 
 
+
+## Customer voucher login (four-digit token)
+
+- New vouchers are numeric tokens of exactly four digits (`0000`–`9999`).
+- Customers enter one token only. The portal sends the token as the internal MikroTik HotSpot user name and sends an empty password; customers never enter a separate username or password.
+- MikroTik HotSpot still uses its internal `username` request field. Keep `http-pap` enabled on the HotSpot server profile so the external portal can submit the token.
+- New vouchers pushed after this update are created on the router with an empty password. Previously issued eight-character vouchers retain their old password and remain accepted by the portal until they expire or are revoked.
+- Important capacity limit: the current database schema has a globally unique `vouchers.code` column. Four digits provide only 10,000 possible codes total in that database, not 10,000 per router. Do not bulk-generate beyond the remaining unused codes.
+
 ## Automatic cash-voucher recording (MikroTik on-login)
 
 Dashboard-generated vouchers are recorded as cash sales automatically on the first successful MikroTik login. InfinityPay vouchers are excluded because they have a `payment_id`.
