@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="sw"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>WiFi</title><meta name="theme-color" content="#0a2a73"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
+<title>WiFi</title><meta name="theme-color" content="#0a2a73"><link rel="icon" type="image/png" sizes="192x192" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
 <style>
 /* No external fonts/images on purpose: before login the phone can only reach the walled garden. */
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -9,7 +9,7 @@ body{min-height:100vh;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Aria
   background:linear-gradient(180deg,#4aa9ec 0,#74c3f4 22%,#a5def7 34%,#3db6df 38%,#27a3d6 52%,#7fd0e8 60%,#f3dfae 66%,#e6c78d 100%) fixed no-repeat;padding:34px 0 40px}
 .card{width:min(94%,440px);margin:0 auto;background:#fff;border-radius:26px;border:2px solid rgba(255,255,255,.95);box-shadow:0 10px 34px rgba(5,25,80,.35),0 0 0 3px rgba(255,255,255,.35);overflow:hidden}
 .hd{background:linear-gradient(180deg,#0a2a73 0,#0e3585 55%,#123c93 100%);text-align:center;padding:24px 18px 20px;color:#fff}
-.logo{width:54px;height:54px;margin:0 auto 6px;border-radius:50%;border:2px solid #f5c518;display:grid;place-items:center;background:rgba(255,255,255,.04)}
+.wifi-mark{width:76px;height:64px;margin:0 auto 10px;display:block;color:#fff}
 .karibu{font-family:"Brush Script MT","Segoe Script","Snell Roundhand","Lucida Handwriting",cursive;font-style:italic;font-size:42px;line-height:1.05;margin:2px 0 0;color:#fff;font-weight:400}
 .brand{font-size:32px;font-weight:900;letter-spacing:.5px;color:#3fe0f4;margin:2px 0 10px;text-transform:uppercase;line-height:1.1;word-break:break-word}
 .bar{width:78%;height:4px;margin:0 auto 14px;border-radius:4px;background:linear-gradient(90deg,transparent,#f5c518 18%,#ffe27a 50%,#f5c518 82%,transparent)}
@@ -50,7 +50,12 @@ body{min-height:100vh;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Aria
 </style></head><body>
 <div class="card">
   <div class="hd">
-    <div class="logo"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#f5c518" stroke-width="2.4" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.7 12.4a9.5 9.5 0 0 1 12.6 0M8.9 15.7a5 5 0 0 1 6.2 0"/><circle cx="12" cy="19.2" r="1.2" fill="#f5c518" stroke="none"/></svg></div>
+    <svg class="wifi-mark" viewBox="0 0 72 60" role="img" aria-label="Wi-Fi">
+      <path d="M5 18.5C22-0.5 50-0.5 67 18.5" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+      <path d="M16 31C27 19 45 19 56 31" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+      <path d="M27 43C32 38 40 38 45 43" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+      <circle cx="36" cy="55" r="4.5" fill="currentColor"/>
+    </svg>
     <div class="karibu">Karibu</div>
     <div class="brand" id="brand">WiFi</div>
     <div class="bar"></div>
@@ -63,7 +68,7 @@ body{min-height:100vh;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Aria
     <div class="box">
       <form id="f" autocomplete="off">
         <div class="lab"><i><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"><path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z"/><path d="M13.5 7v2M13.5 11v2M13.5 15v2" stroke-linecap="round"/></svg></i><span id="lab">Token ya vocha (tarakimu 4)</span></div>
-        <input class="in" id="in" placeholder="Ingiza token ya tarakimu 4" inputmode="numeric" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+        <input class="in" id="in" placeholder="Ingiza token ya tarakimu 6" inputmode="numeric" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
         <button class="go" id="go" type="submit"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.7 12.4a9.5 9.5 0 0 1 12.6 0M8.9 15.7a5 5 0 0 1 6.2 0"/><circle cx="12" cy="19.2" r="1.2" fill="#fff" stroke="none"/></svg><span id="gol">Unganisha</span></button>
         <div class="msg" id="msg"></div>
       </form>
@@ -86,7 +91,7 @@ const msg = (t, k = "err") => { const m = $("msg"); m.textContent = t; m.classNa
 const dur = (m) => m < 60 ? [m, "Dakika"] : m < 2880 ? [Math.round(m / 60), "Masaa"] : [Math.round(m / 1440), "Siku"];
 const norm = (s) => s.replace(/[\s-]/g, "").toUpperCase();
 const isPhone = (s) => /^(\+?255|0)[67]\d{8}$/.test(s.replace(/[\s-]/g, ""));
-const isCode = (s) => /^\d{4}$/.test(s) || /^[A-HJ-NP-Z2-9]{8}$/.test(s); // accept old 8-char vouchers during transition
+const isCode = (s) => /^\d{6}$/.test(s) || /^\d{4}$/.test(s) || /^[A-HJ-NP-Z2-9]{8}$/.test(s); // accept old 8-char vouchers during transition
 
 function connect(code) {
   if (!loginUrl) { msg("Fungua ukurasa huu ukiwa umeunganishwa kwenye WiFi, kisha ujaribu tena.", "err"); return false; }
@@ -119,8 +124,8 @@ const save = (phone, code) => { try { localStorage.setItem("chopa_last", JSON.st
 
 function setMode() {
   const p = pkgs.find(x => x.id === pk);
-  $("lab").textContent = p ? "Namba ya simu ya kulipia" : "Token ya vocha (tarakimu 4) au namba ya simu";
-  $("in").placeholder = p ? "07XX XXX XXX" : "Token ya vocha (tarakimu 4) au namba ya simu"; $("in").inputMode = p ? "tel" : "text"; $("in").autocapitalize = p ? "off" : "characters";
+  $("lab").textContent = p ? "Namba ya simu ya kulipia" : "Token ya vocha (tarakimu 6) au namba ya simu";
+  $("in").placeholder = p ? "07XX XXX XXX" : "Token ya vocha (tarakimu 6) au namba ya simu"; $("in").inputMode = p ? "tel" : "text"; $("in").autocapitalize = p ? "off" : "characters";
   $("gol").textContent = p ? (p.price === 0 ? "Anza majaribio bure" : `Lipa TZS ${p.price.toLocaleString()}`) : "Unganisha";
   document.querySelectorAll(".pk").forEach(b => b.classList.toggle("on", +b.dataset.id === pk));
 }
@@ -149,7 +154,7 @@ $("f").onsubmit = async (e) => {
     if (s && s.phone === last9) return void connect(s.code);
     return msg("Hatukupata malipo ya namba hii kwenye kifaa hiki. Chagua kifurushi hapo juu ulipie, au weka vocha.");
   }
-  const c = norm(raw); if (!isCode(c)) return msg("Token si sahihi. Ingiza tarakimu 4 ulizopewa.");
+  const c = norm(raw); if (!isCode(c)) return msg("Token si sahihi. Ingiza tarakimu 6 ulizopewa.");
   connect(c);
 };
 

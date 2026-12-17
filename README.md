@@ -63,13 +63,13 @@ Add a Cloudflare WAF rate-limit rule on `/api/auth/*` and `/api/pay/checkout`.
 
 
 
-## Customer voucher login (four-digit token)
+## Customer voucher login (six-digit token)
 
-- New vouchers are numeric tokens of exactly four digits (`0000`–`9999`).
+- New vouchers are numeric tokens of exactly six digits (`000000`–`999999`). Existing four-digit and legacy eight-character vouchers remain accepted during transition.
 - Customers enter one token only. The portal sends the token as the internal MikroTik HotSpot user name and sends an empty password; customers never enter a separate username or password.
 - MikroTik HotSpot still uses its internal `username` request field. Keep `http-pap` enabled on the HotSpot server profile so the external portal can submit the token.
 - New vouchers pushed after this update are created on the router with an empty password. Previously issued eight-character vouchers retain their old password and remain accepted by the portal until they expire or are revoked.
-- Important capacity limit: the current database schema has a globally unique `vouchers.code` column. Four digits provide only 10,000 possible codes total in that database, not 10,000 per router. Do not bulk-generate beyond the remaining unused codes.
+- Important capacity limit: the current database schema has a globally unique `vouchers.code` column. Six digits provide up to 1,000,000 possible codes total in that database, not 1,000,000 per router. Do not bulk-generate beyond the remaining unused codes.
 
 ## Automatic cash-voucher recording (MikroTik on-login)
 
@@ -82,12 +82,80 @@ Dashboard-generated vouchers are recorded as cash sales automatically on the fir
 
    `/ip hotspot user profile set [find name="default"] on-login="/tool fetch url=\"https://chopatech.com/api/hotspot/login?r=3&u=$user&k=YOUR_LONG_SECRET\" keep-result=no"`
 
-Replace `YOUR_LONG_SECRET` with the exact secret. Repeat for any other profile named in your packages. The event is sent only after MikroTik accepts the voucher login. Do not share the secret publicly.
+Replace `YOUR_LONG_SECRET` with the exact secret. Repeat for any other profile named in your packages. The event is sent only after MikroTik accepts the voucher login. Do not share the secret publicly. Ensure the `on-login` script is installed on every Hotspot User Profile used by your packages.
 
 
 ## Voucher suspension and remaining-time behavior
 
 - Voucher Management now has **Suspend** and **Resume** controls. Suspending disables the matching Hotspot user on MikroTik and removes any active session; resuming enables that same user again.
-- The package's RouterOS `limit-uptime` is set once when the voucher is pushed. RouterOS accumulates the customer's connected uptime across reconnects, so reconnecting does not reset the package to its full duration. When the cumulative allowed uptime is consumed, RouterOS disconnects/blocks further use.
-- This is a connected-usage timer: it pauses while the customer is disconnected. It is not a wall-clock expiry timer that continues counting down while Wi-Fi is off.
-- For an existing D1 database, run `migration-voucher-suspension.sql` once before deploying. For a brand-new database, `schema.sql` already includes the `suspended` column.
+- The package duration starts on the first successful login and is stored as an absolute expiry timestamp. Wi-Fi-off time is deducted. On every reconnect, the Worker recalculates RouterOS `limit-uptime` as accumulated uptime plus the remaining wall-clock time.
+- A Cloudflare scheduled task checks expiry every minute and disables expired users/removes active sessions. The MikroTik on-login callback also checks expiry, so an expired voucher is blocked on the next login attempt. The router's `limit-uptime` enforces the remaining duration while the customer is connected.
+- For an existing D1 database that already has voucher suspension enabled, run `npx wrangler d1 execute chopanet --remote --file=migration-voucher-wall-clock.sql` once before deploying. If the `suspended` column is still missing, run `migration-voucher-suspension.sql` first. For a brand-new database, `schema.sql` already includes all three columns.
+
+## Updating an existing installation
+
+1. Back up the D1 database.
+2. Run the wall-clock migration above once (do not run it twice; SQLite will report duplicate columns).
+3. Confirm `HOTSPOT_EVENT_SECRET` is configured in Workers. If it is missing, set it with `npx wrangler secret put HOTSPOT_EVENT_SECRET` and use the same value in the MikroTik profile script.
+4. Deploy with `npx wrangler deploy`. The included one-minute cron trigger handles expiries.
+5. Ensure the MikroTik `on-login` callback is installed on every Hotspot User Profile used by the packages. Without this callback, automatic cash recording, first-use activation and reconnect timer recalculation cannot work.
+
+Existing vouchers that were already used before the wall-clock migration do not have a reliable first-use timestamp in the old database. Their original expiry cannot be reconstructed safely; test with newly generated vouchers first and manually retire any old voucher whose remaining time is uncertain.
+
+
+## Cash voucher recording update
+For an existing D1 database, apply `migration-cash-voucher-on-login.sql` once before deploying this version. Cash voucher sales are inserted only by the successful MikroTik hotspot on-login callback. Vouchers generated from the dedicated Batch Voucher Printing page are marked `cash_recordable=0` and never enter Cash Sales. Unused vouchers are not counted as sales.
+
+
+## Important: cash voucher sales are recorded only after successful Wi-Fi login
+
+- Generating a voucher, pushing it to MikroTik, or printing it does **not** create a Cash Sale.
+- The Worker inserts one Cash Sale when MikroTik runs its Hotspot User Profile `on-login` event after accepting the customer's token.
+- The database unique constraint on `voucher_sales.voucher_id` prevents duplicate sales when a customer reconnects.
+- Batch-print vouchers are marked `cash_recordable=0` and are never added to Cash Sales.
+- Online-payment vouchers are excluded from Cash Sales because they have a `payment_id`.
+
+### Required MikroTik setup
+
+Set the `on-login` script on **every Hotspot User Profile used by paid packages**. Replace `3` with the router's ID in ChopaNet and replace `YOUR_LONG_SECRET` with the exact `HOTSPOT_EVENT_SECRET` configured in Cloudflare:
+
+```routeros
+/ip hotspot user profile set [find name="default"] on-login="/tool fetch url=\\"https://chopatech.com/api/hotspot/login?r=3&u=$user&k=YOUR_LONG_SECRET\\" keep-result=no"
+```
+
+Repeat for each profile used by your packages. If this callback is missing, MikroTik can authenticate the customer but ChopaNet will not receive the login event and cannot record the Cash Sale. Test with a newly generated non-batch voucher after deployment.
+
+
+### Quick MikroTik setup reference
+
+See `MIKROTIK-CASH-LOGIN-COMMAND.txt` for the exact RouterOS command. The complete `on-login` script must be quoted as one property value; do not enter `/tool fetch` directly as the `on-login` assignment. Install it on every Hotspot User Profile used by paid voucher packages.
+
+## Plans Management update (December 2026)
+
+The Plans page now follows the supplied two-column reference layout. Before deploying this version to an existing Cloudflare D1 database, run `migration-plan-management.sql` once against the same D1 database to add router targeting and download/upload Mbps fields. Then deploy the updated Worker and upload the updated `public/` assets. Existing plans remain global by default and retain their current price, duration, quota, and profile.
+
+Note: the plan speed values are currently stored and displayed as plan settings. They are not automatically pushed as MikroTik queue/profile speed limits by this release.
+
+## End Users: delete and automatic voucher-login records
+
+Apply the new D1 migration once before deploying this version:
+
+```bash
+npx wrangler d1 execute YOUR_DATABASE_NAME --remote --file=./migration-end-user-recording-delete.sql
+```
+
+Replace `YOUR_DATABASE_NAME` with the `database_name` value in `wrangler.toml`.
+
+End Users now shows the phone and payment source/amount for online-paid vouchers, and the last successful hotspot login time. The MikroTik `/ip hotspot user profile on-login` callback updates the voucher's activation/login timestamp after successful authentication. Deleting an End User removes the matching hotspot active session and RouterOS hotspot user, then hides the user from End Users while preserving payment and cash-sales history for reports.
+
+
+### Batch Voucher Printing: automatic Cash Sales
+
+Batch Voucher Printing vouchers are treated as normal cash vouchers. A sale is
+inserted into `voucher_sales` only after the customer's first successful MikroTik
+Hotspot login. The unique `voucher_sales.voucher_id` constraint and
+`INSERT OR IGNORE` prevent duplicate sales when the customer reconnects.
+
+For an existing D1 database, run `migration-batch-print-sales.sql` once to
+enable already-generated batch vouchers. Ensure the MikroTik `on-login` script
+is configured on every Hotspot User Profile used by the packages.
