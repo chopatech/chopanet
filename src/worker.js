@@ -93,8 +93,7 @@ async function push(env, v) {
   try {
     const existing = await ros(env, r, 'GET', `/ip/hotspot/user?name=${encodeURIComponent(v.code)}`);
     const routerUserNow = Array.isArray(existing) ? existing[0] : null;
-    let limit = Number(p.duration_minutes) * 60;
-    if (v.activated_at && v.expires_at) limit = rosSeconds(routerUserNow?.uptime) + Math.max(1, Math.floor((Number(v.expires_at) - Date.now()) / 1000));
+    const limit = Number(v.duration_seconds || (Number(p.duration_minutes) * 60));
     const body = { name: v.code, profile: p.profile, 'limit-uptime': rosDuration(limit), comment: 'chopatech:' + v.id, disabled: v.suspended ? 'true' : 'false' };
     // Six-digit new tokens and existing four-digit numeric tokens use an empty password. Preserve credentials on legacy eight-character vouchers.
     if (/^\d{4}$/.test(v.code) || /^\d{6}$/.test(v.code)) body.password = '';
@@ -304,45 +303,41 @@ async function hotspotLogin({ env, url }) {
   if (!routerId || !voucherCode) return E('Missing router or voucher', 400);
   let v = await first(env, `SELECT v.*,p.price,p.duration_minutes FROM vouchers v JOIN packages p ON p.id=v.package_id WHERE v.router_id=? AND v.code=?`, routerId, voucherCode);
   if (!v) return E('Voucher not found for this router', 404);
-  if (v.suspended || v.status === 'revoked' || v.status === 'expired') {
+  if (v.suspended || v.status === 'revoked') {
     try { await disconnectVoucher(env, v, true); } catch (e) { console.error('blocked voucher disconnect failed', e.message); }
-    return E('Voucher is suspended, expired or revoked', 403);
+    return E('Voucher is suspended or revoked', 403);
   }
   const now = Date.now();
-  if (v.expires_at && Number(v.expires_at) <= now) {
-    await run(env, `UPDATE vouchers SET status='expired' WHERE id=?`, v.id);
-    try { await disconnectVoucher(env, v, true); } catch (e) { console.error('expired voucher disconnect failed', e.message); }
-    return E('Voucher has expired', 403);
+  const totalSeconds = Math.max(1, Number(v.duration_seconds) || Number(v.duration_minutes) * 60);
+  const r = await first(env, 'SELECT * FROM routers WHERE id=?', routerId);
+  if (!r) return E('Router not found', 404);
+  let u;
+  try { u = await routerUser(env, r, voucherCode); }
+  catch (e) { console.error('voucher recovery lookup failed', voucherCode, e.message); return E('Network temporarily unavailable. Please try again.', 503); }
+  if (!u) return E('Voucher is missing on the router. Please contact the hotspot operator.', 503);
+  const consumedSeconds = rosSeconds(u.uptime);
+  const remaining = Math.max(0, totalSeconds - consumedSeconds);
+  if (remaining <= 0) {
+    await run(env, `UPDATE vouchers SET status='expired' WHERE id=? AND status<>'revoked'`, v.id);
+    try { await disconnectVoucher(env, v, true); } catch (e) { console.error('consumed voucher disconnect failed', e.message); }
+    return E('Voucher time has been fully used', 403);
   }
   if (!v.activated_at) {
-    const expires = now + Number(v.duration_minutes) * 60000;
-    await run(env, `UPDATE vouchers SET activated_at=?,expires_at=?,status='active' WHERE id=? AND activated_at IS NULL`, now, expires, v.id);
-    v = await first(env, `SELECT v.*,p.price,p.duration_minutes FROM vouchers v JOIN packages p ON p.id=v.package_id WHERE v.id=?`, v.id);
+    const expires = now + remaining * 1000;
+    await run(env, `UPDATE vouchers SET activated_at=?,expires_at=?,duration_seconds=?,status='active' WHERE id=? AND activated_at IS NULL`, now, expires, totalSeconds, v.id);
+  } else {
+    // Keep the expiry timestamp as an estimated display value only. Actual
+    // expiry is enforced by cumulative RouterOS uptime, not wall-clock time.
+    await run(env, `UPDATE vouchers SET expires_at=?,duration_seconds=?,status='active' WHERE id=? AND status<>'revoked'`, now + remaining * 1000, totalSeconds, v.id);
   }
-  // Keep the latest successful hotspot login visible in End Users Management.
   await run(env, `UPDATE vouchers SET last_login_at=? WHERE id=?`, now, v.id);
-  // This endpoint is called by MikroTik's on-login event only after it accepts
-  // the hotspot credentials. Record cash vouchers (including Batch Voucher
-  // Printing) once, on first successful login. Never record at generation,
-  // router push, or printing time. Online-payment vouchers have payment_id.
   if (v.payment_id == null && Number(v.cash_recordable) === 1 && Number(v.price) > 0) {
     await run(env, `INSERT OR IGNORE INTO voucher_sales(org_id,voucher_id,package_id,amount,method,reference,sold_by) VALUES(?,?,?,?,'cash',?,NULL)`, v.org_id, v.id, v.package_id, v.price, 'CASH-' + v.id);
   }
-  const remaining = Math.max(0, Math.floor((Number(v.expires_at) - now) / 1000));
-  if (remaining <= 0) {
-    await run(env, `UPDATE vouchers SET status='expired' WHERE id=?`, v.id);
-    try { await disconnectVoucher(env, v, true); } catch {}
-    return E('Voucher has expired', 403);
-  }
-  // RouterOS uptime is cumulative. Set the ceiling to current accumulated uptime +
-  // wall-clock time remaining, so Wi-Fi-off time is still deducted from the package.
   try {
-    const r = await first(env, 'SELECT * FROM routers WHERE id=?', routerId);
-    const u = r && await routerUser(env, r, voucherCode);
-    if (u) await ros(env, r, 'PATCH', `/ip/hotspot/user/${encodeURIComponent(u['.id'])}`, { 'limit-uptime': rosDuration(rosSeconds(u.uptime) + remaining), disabled: 'false' });
-  } catch (e) { console.error('voucher timer sync failed', voucherCode, e.message); }
-  await run(env, `UPDATE vouchers SET status='active' WHERE id=? AND status IN ('unused','used')`, v.id);
-  return J({ ok: true, recorded: v.payment_id == null && Number(v.cash_recordable) === 1 && Number(v.price) > 0, expires_at: Number(v.expires_at) });
+    await ros(env, r, 'PATCH', `/ip/hotspot/user/${encodeURIComponent(u['.id'])}`, { 'limit-uptime': rosDuration(totalSeconds), disabled: 'false' });
+  } catch (e) { console.error('voucher timer sync failed', voucherCode, e.message); return E('Could not restore voucher on router. Please try again.', 502); }
+  return J({ ok: true, recovered: Boolean(v.activated_at), remaining_seconds: remaining, recorded: v.payment_id == null && Number(v.cash_recordable) === 1 && Number(v.price) > 0, expires_at: now + remaining * 1000 });
 }
 
 async function retryPush({ env, user, params }) {
@@ -356,11 +351,36 @@ async function retryPush({ env, user, params }) {
 }
 
 async function expireVouchers(env) {
-  const due = await all(env, `SELECT * FROM vouchers WHERE expires_at IS NOT NULL AND expires_at<=? AND status NOT IN ('expired','revoked')`, Date.now());
-  for (const v of due) {
-    try { await disconnectVoucher(env, v, true); }
-    catch (e) { console.error('expiry enforcement failed', v.code, e.message); continue; }
-    await run(env, `UPDATE vouchers SET status='expired' WHERE id=? AND status<>'revoked'`, v.id);
+  // Enforce voucher validity using RouterOS cumulative user uptime. A phone
+  // shutdown, power cut, or router outage therefore does not consume time.
+  // When a router comes back online this task also re-enables vouchers that
+  // were incorrectly expired by the older wall-clock implementation.
+  const routers = await all(env, 'SELECT * FROM routers');
+  for (const r of routers) {
+    const vouchers = await all(env, `SELECT v.*,COALESCE(v.duration_seconds,p.duration_minutes*60) total_seconds
+      FROM vouchers v JOIN packages p ON p.id=v.package_id
+      WHERE v.router_id=? AND v.activated_at IS NOT NULL AND v.status<>'revoked'`, r.id);
+    if (!vouchers.length) continue;
+    try {
+      const users = await ros(env, r, 'GET', '/ip/hotspot/user');
+      const byName = new Map((Array.isArray(users) ? users : []).map(u => [u.name, u]));
+      for (const v of vouchers) {
+        const u = byName.get(v.code);
+        if (!u) continue; // Do not destroy recoverable vouchers if router config is temporarily incomplete.
+        const used = rosSeconds(u.uptime), total = Math.max(1, Number(v.total_seconds));
+        if (used >= total) {
+          if (v.status !== 'expired' || u.disabled !== 'true') {
+            try { await ros(env, r, 'PATCH', `/ip/hotspot/user/${encodeURIComponent(u['.id'])}`, { disabled: 'true', 'limit-uptime': rosDuration(total) }); } catch {}
+          }
+          await run(env, `UPDATE vouchers SET status='expired',duration_seconds=? WHERE id=? AND status<>'revoked'`, total, v.id);
+        } else {
+          // Restore sessions with remaining time after a router restart/outage.
+          try { await ros(env, r, 'PATCH', `/ip/hotspot/user/${encodeURIComponent(u['.id'])}`, { disabled: v.suspended ? 'true' : 'false', 'limit-uptime': rosDuration(total) }); }
+          catch (e) { console.error('voucher auto-recovery failed', v.code, e.message); continue; }
+          await run(env, `UPDATE vouchers SET status=?,duration_seconds=?,expires_at=? WHERE id=? AND status<>'revoked'`, used > 0 ? 'active' : 'unused', total, Date.now() + (total - used) * 1000, v.id);
+        }
+      }
+    } catch (e) { console.error('router voucher recovery check failed', r.id, e.message); }
   }
 }
 
@@ -563,8 +583,8 @@ async function syncV({ env, user }) { // pull real usage from the routers into v
     try {
       const users = new Map((await ros(env, r, 'GET', '/ip/hotspot/user')).map(u => [u.name, u])), act = new Set((await ros(env, r, 'GET', '/ip/hotspot/active')).map(a => a.user));
       for (const v of vs) { const u = users.get(v.code); let st;
-        if (v.expires_at && Number(v.expires_at) <= Date.now()) st = 'expired';
-        else if (!u) st = v.activated_at ? 'expired' : 'expired';
+        if (!u) st = v.activated_at ? 'used' : 'unused';
+        else if (v.activated_at && rosSeconds(u.uptime) >= Number(v.duration_seconds || 0) && Number(v.duration_seconds || 0) > 0) st = 'expired';
         else if (act.has(v.code)) st = 'active';
         else if (v.activated_at || (u.uptime && u.uptime !== '0s')) st = 'used';
         else st = 'unused';
@@ -575,20 +595,35 @@ async function syncV({ env, user }) { // pull real usage from the routers into v
   return J({ updated, routersFailed: failed });
 }
 async function reports({ env, user: { org }, url }) {
-  const days = Math.min(Math.max(+url.searchParams.get('days') || 14, 1), 365), from = `-${days - 1} days`;
-  const a = await first(env, `SELECT COALESCE(SUM(amount),0) revenue,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')>=date('now','+3 hours',?)`, org, from); const b = await first(env, `SELECT COALESCE(SUM(amount),0) revenue,COUNT(*) sales FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')>=date('now','+3 hours',?)`, org, from); const tot = { revenue: a.revenue + b.revenue, sales: a.sales + b.sales }; 
-  return J({ days, ...tot,
-    byDay: await all(env, `SELECT day,SUM(total) total,SUM(sales) sales FROM (SELECT date(paid_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY day UNION ALL SELECT date(sold_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY day) GROUP BY day ORDER BY day`, org, from, org, from),
+  const days = Math.min(Math.max(+url.searchParams.get('days') || 14, 1), 365);
+  const valid = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && !Number.isNaN(Date.parse(v + 'T00:00:00Z'));
+  const localToday = new Date(Date.now() + 3 * 60 * 60 * 1000);
+  const iso = d => d.toISOString().slice(0, 10);
+  const endDate = valid(url.searchParams.get('to')) ? url.searchParams.get('to') : iso(localToday);
+  const defaultStart = new Date(localToday); defaultStart.setUTCDate(defaultStart.getUTCDate() - days + 1);
+  const startDate = valid(url.searchParams.get('from')) ? url.searchParams.get('from') : iso(defaultStart);
+  if (startDate > endDate) return J({ error: 'Invalid date range' }, 400);
+  const routerId = Number(url.searchParams.get('router_id')) || null;
+  const a = await first(env, `SELECT COALESCE(SUM(amount),0) revenue,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR router_id=?)`, org, startDate, endDate, routerId, routerId);
+  const b = await first(env, `SELECT COALESCE(SUM(vs.amount),0) revenue,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?)`, org, startDate, endDate, routerId, routerId);
+  return J({ days, from: startDate, to: endDate, ...{ revenue: a.revenue + b.revenue, sales: a.sales + b.sales },
+    byMethod: {
+      cash: await first(env, `SELECT COALESCE(SUM(vs.amount),0) total,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?)`, org, startDate, endDate, routerId, routerId),
+      gateway: await first(env, `SELECT COALESCE(SUM(amount),0) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR router_id=?)`, org, startDate, endDate, routerId, routerId)
+    },
+    byDay: await all(env, `SELECT day,SUM(total) total,SUM(sales) sales FROM (
+      SELECT date(paid_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR router_id=?) GROUP BY day
+      UNION ALL SELECT date(vs.sold_at,'+3 hours') day,SUM(vs.amount) total,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?) GROUP BY day
+    ) GROUP BY day ORDER BY day`, org, startDate, endDate, routerId, routerId, org, startDate, endDate, routerId, routerId),
     byPlan: await all(env, `SELECT name,SUM(sales) sales,SUM(total) total FROM (
-      SELECT k.id,k.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN packages k ON k.id=p.package_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND date(p.paid_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY k.id
-      UNION ALL
-      SELECT k.id,k.name,COUNT(*) sales,SUM(vs.amount) total FROM voucher_sales vs JOIN packages k ON k.id=vs.package_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY k.id
-    ) GROUP BY id ORDER BY total DESC LIMIT 5`, org, from, org, from),
+      SELECT k.id,k.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN packages k ON k.id=p.package_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND date(p.paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR p.router_id=?) GROUP BY k.id
+      UNION ALL SELECT k.id,k.name,COUNT(*) sales,SUM(vs.amount) total FROM voucher_sales vs JOIN packages k ON k.id=vs.package_id JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?) GROUP BY k.id
+    ) GROUP BY id ORDER BY total DESC LIMIT 5`, org, startDate, endDate, routerId, routerId, org, startDate, endDate, routerId, routerId),
     byRouter: await all(env, `SELECT name,SUM(sales) sales,SUM(total) total FROM (
-      SELECT r.id,r.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN routers r ON r.id=p.router_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND date(p.paid_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY r.id
-      UNION ALL
-      SELECT r.id,r.name,COUNT(*) sales,SUM(vs.amount) total FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id JOIN routers r ON r.id=v.router_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY r.id
-    ) GROUP BY id ORDER BY total DESC LIMIT 5`, org, from, org, from) });
+      SELECT r.id,r.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN routers r ON r.id=p.router_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND date(p.paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR p.router_id=?) GROUP BY r.id
+      UNION ALL SELECT r.id,r.name,COUNT(*) sales,SUM(vs.amount) total FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id JOIN routers r ON r.id=v.router_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?) GROUP BY r.id
+    ) GROUP BY id ORDER BY total DESC LIMIT 5`, org, startDate, endDate, routerId, routerId, org, startDate, endDate, routerId, routerId)
+  });
 }
 const ADM = ['owner', 'admin'], STAFF = ['owner', 'admin', 'manager', 'cashier'];
 const routes = [

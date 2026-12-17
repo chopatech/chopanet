@@ -89,7 +89,7 @@ Replace `YOUR_LONG_SECRET` with the exact secret. Repeat for any other profile n
 
 - Voucher Management now has **Suspend** and **Resume** controls. Suspending disables the matching Hotspot user on MikroTik and removes any active session; resuming enables that same user again.
 - The package duration starts on the first successful login and is stored as an absolute expiry timestamp. Wi-Fi-off time is deducted. On every reconnect, the Worker recalculates RouterOS `limit-uptime` as accumulated uptime plus the remaining wall-clock time.
-- A Cloudflare scheduled task checks expiry every minute and disables expired users/removes active sessions. The MikroTik on-login callback also checks expiry, so an expired voucher is blocked on the next login attempt. The router's `limit-uptime` enforces the remaining duration while the customer is connected.
+- A Cloudflare scheduled task checks voucher usage against MikroTik cumulative user uptime every minute. Voucher time is consumed only while the customer is connected; phone shutdowns, router power cuts, and network outages do not consume the remaining time. When the router returns, the task restores the original uptime limit and re-enables vouchers that still have time remaining. Fully consumed vouchers are disabled. Apply `migration-voucher-session-recovery.sql` once to existing D1 databases.
 - For an existing D1 database that already has voucher suspension enabled, run `npx wrangler d1 execute chopanet --remote --file=migration-voucher-wall-clock.sql` once before deploying. If the `suspended` column is still missing, run `migration-voucher-suspension.sql` first. For a brand-new database, `schema.sql` already includes all three columns.
 
 ## Updating an existing installation
