@@ -259,8 +259,8 @@ async function genV({ env, user, body: b }) {
   const out = [];
   const pkg = await first(env, 'SELECT price FROM packages WHERE id=? AND org_id=?', pid, user.org);
   for (let i = 0; i < count; i++) {
-    const isBatchPrint = b?.source === 'batch_print';
-    const v = await newVoucher(env, user.org, pid, rid, null, isBatchPrint ? 0 : 1);
+    const isNonSaleVoucher = b?.source === 'batch_print' || b?.source === 'bonus';
+    const v = await newVoucher(env, user.org, pid, rid, null, isNonSaleVoucher ? 0 : 1);
     await push(env, v);
     out.push(await first(env, 'SELECT * FROM vouchers WHERE id=?', v.id));
   }
