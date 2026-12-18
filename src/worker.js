@@ -208,17 +208,17 @@ async function dashboard({ env, user: { org } }) {
     routersOnline: await n(`SELECT COUNT(*) n FROM routers WHERE org_id=? AND status='online'`),
     packages: await n('SELECT COUNT(*) n FROM packages WHERE org_id=? AND active=1'),
     business: (await first(env, 'SELECT name FROM orgs WHERE id=?', org)).name,
-    revenueYesterday: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours','-1 day')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')=date('now','+3 hours','-1 day')`)),
-    salesToday: (await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`)) + (await n(`SELECT COUNT(*) n FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')=date('now','+3 hours')`)),
+    revenueYesterday: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours','-1 day')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours')=date('now','+3 hours','-1 day')`)),
+    salesToday: (await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`)) + (await n(`SELECT COUNT(*) n FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours')=date('now','+3 hours')`)),
     pending: await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='pending'`),
-    vcount: Object.fromEntries((await all(env, 'SELECT status,COUNT(*) n FROM vouchers WHERE org_id=? GROUP BY status', org)).map(r => [r.status, r.n])),
-    vouchersUnused: await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND status='unused'`),
-    revenueToday: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')=date('now','+3 hours')`)),
-    revenueMonth: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND paid_at>=datetime(date('now','+3 hours','start of month'),'-3 hours')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales WHERE org_id=? AND sold_at>=datetime(date('now','+3 hours','start of month'),'-3 hours')`)),
+    vcount: Object.fromEntries((await all(env, 'SELECT status,COUNT(*) n FROM vouchers WHERE org_id=? AND COALESCE(is_bonus,0)=0 GROUP BY status', org)).map(r => [r.status, r.n])),
+    vouchersUnused: await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND status='unused' AND COALESCE(is_bonus,0)=0`),
+    revenueToday: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours')=date('now','+3 hours')`)),
+    revenueMonth: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND paid_at>=datetime(date('now','+3 hours','start of month'),'-3 hours')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND vs.sold_at>=datetime(date('now','+3 hours','start of month'),'-3 hours')`)),
     salesByDay: await all(env, `SELECT day,SUM(total) total,SUM(sales) sales FROM (
       SELECT date(paid_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND paid_at>=datetime(date('now','+3 hours','-13 days'),'-3 hours') GROUP BY day
       UNION ALL
-      SELECT date(sold_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM voucher_sales WHERE org_id=? AND sold_at>=datetime(date('now','+3 hours','-13 days'),'-3 hours') GROUP BY day
+      SELECT date(vs.sold_at,'+3 hours') day,SUM(vs.amount) total,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND vs.sold_at>=datetime(date('now','+3 hours','-13 days'),'-3 hours') GROUP BY day
     ) GROUP BY day ORDER BY day`, org, org),
   });
 }
@@ -256,11 +256,11 @@ async function genV({ env, user, body: b }) {
   if (!(await first(env, 'SELECT 1 FROM packages WHERE id=? AND org_id=? AND active=1', pid, user.org))) return E('Package not found', 404);
   if (rid && !(await first(env, 'SELECT 1 FROM routers WHERE id=? AND org_id=?', rid, user.org))) return E('Router not found', 404);
   const out = [];
-  const pkg = await first(env, 'SELECT price FROM packages WHERE id=? AND org_id=?', pid, user.org);
+  const isBonus = b?.source === 'bonus';
   for (let i = 0; i < count; i++) {
-    // Batch-printed vouchers are ordinary cash vouchers too. Record their sale
-    // only after the first successful MikroTik hotspot login (never at print time).
-    const v = await newVoucher(env, user.org, pid, rid, null, 1);
+    // Bonus vouchers are free: mark them separately and disable cash-sale recording.
+    const v = await newVoucher(env, user.org, pid, rid, null, isBonus ? 0 : 1);
+    if (isBonus) await run(env, 'UPDATE vouchers SET is_bonus=1 WHERE id=? AND org_id=?', v.id, user.org);
     await push(env, v);
     out.push(await first(env, 'SELECT * FROM vouchers WHERE id=?', v.id));
   }
@@ -449,7 +449,7 @@ const listPay = async ({ env, user }) => {
     UNION ALL
     SELECT -vs.id AS id,vs.reference,'Cash voucher ' || v.code AS phone,vs.amount,'paid' AS status,vs.sold_at AS created_at,k.name AS package
     FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id JOIN packages k ON k.id=vs.package_id
-    WHERE vs.org_id=?
+    WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0
   ) ORDER BY created_at DESC LIMIT 200`, user.org, user.org));
 };
 
@@ -570,9 +570,9 @@ async function notifs({ env, user: { org } }) {
   const pend = await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='pending' AND created_at<datetime('now','-10 minutes')`);
   if (pend) out.push({ type: 'warn', text: `${pend} payment(s) pending for over 10 minutes`, go: 'tx' });
   for (const r of await all(env, `SELECT name FROM routers WHERE org_id=? AND status='offline'`, org)) out.push({ type: 'bad', text: `Router ${r.name} is offline`, go: 'status' });
-  const np = await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND router_id IS NOT NULL AND pushed=0 AND status='unused'`);
+  const np = await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND COALESCE(is_bonus,0)=0 AND router_id IS NOT NULL AND pushed=0 AND status='unused'`);
   if (np) out.push({ type: 'bad', text: `${np} voucher(s) were not delivered to the router`, go: 'vouchers' });
-  const low = await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND status='unused'`);
+  const low = await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND status='unused' AND COALESCE(is_bonus,0)=0`);
   if (low < 10) out.push({ type: 'info', text: `Only ${low} unused voucher(s) left`, go: 'vouchers' });
   return J(out);
 }
@@ -605,23 +605,23 @@ async function reports({ env, user: { org }, url }) {
   if (startDate > endDate) return J({ error: 'Invalid date range' }, 400);
   const routerId = Number(url.searchParams.get('router_id')) || null;
   const a = await first(env, `SELECT COALESCE(SUM(amount),0) revenue,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR router_id=?)`, org, startDate, endDate, routerId, routerId);
-  const b = await first(env, `SELECT COALESCE(SUM(vs.amount),0) revenue,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?)`, org, startDate, endDate, routerId, routerId);
+  const b = await first(env, `SELECT COALESCE(SUM(vs.amount),0) revenue,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?)`, org, startDate, endDate, routerId, routerId);
   return J({ days, from: startDate, to: endDate, ...{ revenue: a.revenue + b.revenue, sales: a.sales + b.sales },
     byMethod: {
-      cash: await first(env, `SELECT COALESCE(SUM(vs.amount),0) total,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?)`, org, startDate, endDate, routerId, routerId),
+      cash: await first(env, `SELECT COALESCE(SUM(vs.amount),0) total,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?)`, org, startDate, endDate, routerId, routerId),
       gateway: await first(env, `SELECT COALESCE(SUM(amount),0) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR router_id=?)`, org, startDate, endDate, routerId, routerId)
     },
     byDay: await all(env, `SELECT day,SUM(total) total,SUM(sales) sales FROM (
       SELECT date(paid_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR router_id=?) GROUP BY day
-      UNION ALL SELECT date(vs.sold_at,'+3 hours') day,SUM(vs.amount) total,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?) GROUP BY day
+      UNION ALL SELECT date(vs.sold_at,'+3 hours') day,SUM(vs.amount) total,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?) GROUP BY day
     ) GROUP BY day ORDER BY day`, org, startDate, endDate, routerId, routerId, org, startDate, endDate, routerId, routerId),
     byPlan: await all(env, `SELECT name,SUM(sales) sales,SUM(total) total FROM (
       SELECT k.id,k.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN packages k ON k.id=p.package_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND date(p.paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR p.router_id=?) GROUP BY k.id
-      UNION ALL SELECT k.id,k.name,COUNT(*) sales,SUM(vs.amount) total FROM voucher_sales vs JOIN packages k ON k.id=vs.package_id JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?) GROUP BY k.id
+      UNION ALL SELECT k.id,k.name,COUNT(*) sales,SUM(vs.amount) total FROM voucher_sales vs JOIN packages k ON k.id=vs.package_id JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?) GROUP BY k.id
     ) GROUP BY id ORDER BY total DESC LIMIT 5`, org, startDate, endDate, routerId, routerId, org, startDate, endDate, routerId, routerId),
     byRouter: await all(env, `SELECT name,SUM(sales) sales,SUM(total) total FROM (
       SELECT r.id,r.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN routers r ON r.id=p.router_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND date(p.paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR p.router_id=?) GROUP BY r.id
-      UNION ALL SELECT r.id,r.name,COUNT(*) sales,SUM(vs.amount) total FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id JOIN routers r ON r.id=v.router_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?) GROUP BY r.id
+      UNION ALL SELECT r.id,r.name,COUNT(*) sales,SUM(vs.amount) total FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id JOIN routers r ON r.id=v.router_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?) GROUP BY r.id
     ) GROUP BY id ORDER BY total DESC LIMIT 5`, org, startDate, endDate, routerId, routerId, org, startDate, endDate, routerId, routerId)
   });
 }

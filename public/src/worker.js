@@ -209,17 +209,17 @@ async function dashboard({ env, user: { org } }) {
     routersOnline: await n(`SELECT COUNT(*) n FROM routers WHERE org_id=? AND status='online'`),
     packages: await n('SELECT COUNT(*) n FROM packages WHERE org_id=? AND active=1'),
     business: (await first(env, 'SELECT name FROM orgs WHERE id=?', org)).name,
-    revenueYesterday: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours','-1 day')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')=date('now','+3 hours','-1 day')`)),
-    salesToday: (await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`)) + (await n(`SELECT COUNT(*) n FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')=date('now','+3 hours')`)),
+    revenueYesterday: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours','-1 day')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours')=date('now','+3 hours','-1 day')`)),
+    salesToday: (await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`)) + (await n(`SELECT COUNT(*) n FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours')=date('now','+3 hours')`)),
     pending: await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='pending'`),
-    vcount: Object.fromEntries((await all(env, 'SELECT status,COUNT(*) n FROM vouchers WHERE org_id=? GROUP BY status', org)).map(r => [r.status, r.n])),
-    vouchersUnused: await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND status='unused'`),
-    revenueToday: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')=date('now','+3 hours')`)),
-    revenueMonth: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND paid_at>=datetime(date('now','+3 hours','start of month'),'-3 hours')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales WHERE org_id=? AND sold_at>=datetime(date('now','+3 hours','start of month'),'-3 hours')`)),
+    vcount: Object.fromEntries((await all(env, 'SELECT status,COUNT(*) n FROM vouchers WHERE org_id=? AND COALESCE(is_bonus,0)=0 GROUP BY status', org)).map(r => [r.status, r.n])),
+    vouchersUnused: await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND status='unused' AND COALESCE(is_bonus,0)=0`),
+    revenueToday: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')=date('now','+3 hours')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours')=date('now','+3 hours')`)),
+    revenueMonth: (await n(`SELECT COALESCE(SUM(amount),0) n FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND paid_at>=datetime(date('now','+3 hours','start of month'),'-3 hours')`)) + (await n(`SELECT COALESCE(SUM(amount),0) n FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND vs.sold_at>=datetime(date('now','+3 hours','start of month'),'-3 hours')`)),
     salesByDay: await all(env, `SELECT day,SUM(total) total,SUM(sales) sales FROM (
       SELECT date(paid_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND paid_at>=datetime(date('now','+3 hours','-13 days'),'-3 hours') GROUP BY day
       UNION ALL
-      SELECT date(sold_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM voucher_sales WHERE org_id=? AND sold_at>=datetime(date('now','+3 hours','-13 days'),'-3 hours') GROUP BY day
+      SELECT date(vs.sold_at,'+3 hours') day,SUM(vs.amount) total,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND vs.sold_at>=datetime(date('now','+3 hours','-13 days'),'-3 hours') GROUP BY day
     ) GROUP BY day ORDER BY day`, org, org),
   });
 }
@@ -416,7 +416,7 @@ const listPay = async ({ env, user }) => {
     UNION ALL
     SELECT -vs.id AS id,vs.reference,'Cash voucher ' || v.code AS phone,vs.amount,'paid' AS status,vs.sold_at AS created_at,k.name AS package
     FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id JOIN packages k ON k.id=vs.package_id
-    WHERE vs.org_id=?
+    WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0
   ) ORDER BY created_at DESC LIMIT 200`, user.org, user.org));
 };
 
@@ -537,9 +537,9 @@ async function notifs({ env, user: { org } }) {
   const pend = await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='pending' AND created_at<datetime('now','-10 minutes')`);
   if (pend) out.push({ type: 'warn', text: `${pend} payment(s) pending for over 10 minutes`, go: 'tx' });
   for (const r of await all(env, `SELECT name FROM routers WHERE org_id=? AND status='offline'`, org)) out.push({ type: 'bad', text: `Router ${r.name} is offline`, go: 'status' });
-  const np = await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND router_id IS NOT NULL AND pushed=0 AND status='unused'`);
+  const np = await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND COALESCE(is_bonus,0)=0 AND router_id IS NOT NULL AND pushed=0 AND status='unused'`);
   if (np) out.push({ type: 'bad', text: `${np} voucher(s) were not delivered to the router`, go: 'vouchers' });
-  const low = await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND status='unused'`);
+  const low = await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND status='unused' AND COALESCE(is_bonus,0)=0`);
   if (low < 10) out.push({ type: 'info', text: `Only ${low} unused voucher(s) left`, go: 'vouchers' });
   return J(out);
 }
