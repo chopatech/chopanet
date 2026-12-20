@@ -89,7 +89,7 @@ Replace `YOUR_LONG_SECRET` with the exact secret. Repeat for any other profile n
 
 - Voucher Management now has **Suspend** and **Resume** controls. Suspending disables the matching Hotspot user on MikroTik and removes any active session; resuming enables that same user again.
 - The package duration starts on the first successful login and is stored as an absolute expiry timestamp. Wi-Fi-off time is deducted. On every reconnect, the Worker recalculates RouterOS `limit-uptime` as accumulated uptime plus the remaining wall-clock time.
-- A Cloudflare scheduled task checks expiry every minute and disables expired users/removes active sessions. The MikroTik on-login callback also checks expiry, so an expired voucher is blocked on the next login attempt. The router's `limit-uptime` enforces the remaining duration while the customer is connected.
+- A Cloudflare scheduled task checks voucher usage against MikroTik cumulative user uptime every minute. Voucher time is consumed only while the customer is connected; phone shutdowns, router power cuts, and network outages do not consume the remaining time. When the router returns, the task restores the original uptime limit and re-enables vouchers that still have time remaining. Fully consumed vouchers are disabled. Apply `migration-voucher-session-recovery.sql` once to existing D1 databases.
 - For an existing D1 database that already has voucher suspension enabled, run `npx wrangler d1 execute chopanet --remote --file=migration-voucher-wall-clock.sql` once before deploying. If the `suspended` column is still missing, run `migration-voucher-suspension.sql` first. For a brand-new database, `schema.sql` already includes all three columns.
 
 ## Updating an existing installation
@@ -135,3 +135,54 @@ See `MIKROTIK-CASH-LOGIN-COMMAND.txt` for the exact RouterOS command. The comple
 The Plans page now follows the supplied two-column reference layout. Before deploying this version to an existing Cloudflare D1 database, run `migration-plan-management.sql` once against the same D1 database to add router targeting and download/upload Mbps fields. Then deploy the updated Worker and upload the updated `public/` assets. Existing plans remain global by default and retain their current price, duration, quota, and profile.
 
 Note: the plan speed values are currently stored and displayed as plan settings. They are not automatically pushed as MikroTik queue/profile speed limits by this release.
+
+## End Users: delete and automatic voucher-login records
+
+Apply the new D1 migration once before deploying this version:
+
+```bash
+npx wrangler d1 execute YOUR_DATABASE_NAME --remote --file=./migration-end-user-recording-delete.sql
+```
+
+Replace `YOUR_DATABASE_NAME` with the `database_name` value in `wrangler.toml`.
+
+End Users now shows the phone and payment source/amount for online-paid vouchers, and the last successful hotspot login time. The MikroTik `/ip hotspot user profile on-login` callback updates the voucher's activation/login timestamp after successful authentication. Deleting an End User removes the matching hotspot active session and RouterOS hotspot user, then hides the user from End Users while preserving payment and cash-sales history for reports.
+
+
+### Batch Voucher Printing: automatic Cash Sales
+
+Batch Voucher Printing vouchers are treated as normal cash vouchers. A sale is
+inserted into `voucher_sales` only after the customer's first successful MikroTik
+Hotspot login. The unique `voucher_sales.voucher_id` constraint and
+`INSERT OR IGNORE` prevent duplicate sales when the customer reconnects.
+
+For an existing D1 database, run `migration-batch-print-sales.sql` once to
+enable already-generated batch vouchers. Ensure the MikroTik `on-login` script
+is configured on every Hotspot User Profile used by the packages.
+
+
+## NOC / ISP Operations expansion
+
+See `CHOPANET-ISP-NOC-IMPLEMENTATION-SW.md` for the NOC dashboard, `/api/noc/summary`, failed-payment alerts, deployment steps, security notes, and remaining integrations. Open `public/noc.html` after signing in to use the NOC wallboard.
+
+
+### NOC Dark UI v3
+The NOC screen is available at `/noc.html?v=3` after sign-in. Select the actual WAN interface and allow two polls before reading throughput. Fullscreen mode is available via Big Screen. GPON/AP and Internet quality integrations remain unconfigured.
+
+## ISP Operations (Network monitoring, support, technicians, inventory, speed test & notifications)
+
+Apply `migration-isp-operations.sql` to the existing D1 database before deployment. Read **CHOPANET-OPERATIONS-SETUP-SW.md** for LAN agent installation, LibreSpeed, SMS/Telegram settings, UI entry points and tests. These integrations are not pre-configured with live credentials. No voucher/payment schema migration is required for the Operations module itself.
+
+### Native Live Speed Monitoring
+Admin Dashboard > Speed Test automatically checks HTTP reachability every 5 seconds while the Speed Test tab is visible and runs bounded quick download/upload samples every 5 seconds (configurable). Full Test remains manual. Native office agent continuously measures against the ChopaNet origin and reports D1 history without LibreSpeed. Set SPEEDTEST_MODE=chopanet and SPEEDTEST_INTERVAL_SECONDS=5 in the local agent .env. See CHOPANET-OPERATIONS-SETUP-SW.md. Existing Operations migration is required; no additional migration. Browser measurements are not office measurements.
+
+Live refresh: NOC, dashboard data (home/users/transactions/vouchers/plans/router status/reports), sessions, notifications and Operations lists refresh every 5 seconds while visible, with in-flight protection. Edits and print/settings forms are not reloaded while active. ICMP/SNMP device polling also defaults to 5 seconds (POLL_SECONDS=5); slow responses can delay polls, and normal device history is downsampled to 30 seconds while the latest sample is always shown. Quick speed tests use 192 KiB payload (128 KiB down, 64 KiB up) and are approximate, not link capacity; use Full Test for a larger measurement.
+
+## Management Suite (new)
+See [CHOPANET-MANAGEMENT-SUITE-SW.md](CHOPANET-MANAGEMENT-SUITE-SW.md) before deploying. Existing installations must apply `migration-management-suite.sql`. Menu now links to `public/manage.html` for Router Manager, Router Setup, Sessions, RADIUS, receipts, transactions, SMS, portal designer, payment settings/gateways, and profile. UI polling uses 5 seconds without concurrent requests.
+
+## Big Screen NOC — native 5-second Speed Test
+See NOC-SPEED-TEST-5S-SW.txt. The NOC now runs the existing native browser Speed Test directly, with download/upload Mbps and a speed meter. WAN interface utilization, router availability and remote office-agent results remain separate. No new database migration.
+
+## NOC speedometer
+See NOC-SPEEDOMETER-SW.txt. The new needle dial maps live measured Mbps to a visible piecewise scale, with a separate progress bar. No schema or backend change.

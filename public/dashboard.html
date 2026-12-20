@@ -107,17 +107,19 @@ const ic = (n, s = 20) => `<svg class="ic" width="${s}" height="${s}" viewBox="0
 const user = JSON.parse(localStorage.getItem("chopa_user") || "{}");
 $("#burger").innerHTML = ic("menu", 22); $("#bell").innerHTML = ic("bell", 20) + '<b id="bn" hidden></b>'; $("#out").innerHTML = ic("power", 20);
 $("#hi").textContent = "Welcome, " + (user.name || "");
-const NAV = [["home", "home", "Dashboard"], ["sms", "sms", "SMS Messages", "s"], ["users", "users", "End Users"], ["plans", "list", "Plans"], ["tx", "card", "Transactions"], ["inv", "file", "Invoices", "s"],
+const NAV = [["home", "home", "Dashboard"], ["sms", "sms", "SMS Messages"], ["users", "users", "End Users"], ["plans", "list", "Plans"], ["tx", "card", "Transactions"], ["inv", "file", "Invoices", "s"],
   ["sessions", "wifi", "Sessions"], ["vouchers", "ticket", "Vouchers"], ["status", "network", "Routers Status"], ["rm", "monitor", "Router Manager"], ["setup", "wand", "Smart Router Setup", "s"], ["radius", "db", "RADIUS", "s"],
   ["reports", "chart", "Business Reports"], ["paycfg", "wallet", "Payment Settings", "s"], ["gw", "bank", "Payment Gateways", "s"], ["design", "palette", "Portal Designer", "s"], ["upgrade", "crown", "Upgrade Plan", "s"], ["maint", "tool", "Maintenance", "s"], ["profile", "sliders", "Profile Settings"]];
 const SOON = { sms: ["SMS Messages", "Send SMS to customers, bulk campaigns, templates and a phone book."], inv: ["Invoices", "Subscription invoices and downloadable receipts."], setup: ["Smart Router Setup", "One-click MikroTik script generator for hotspot, profiles and API access."],
   radius: ["RADIUS", "Accurate usage accounting and live RADIUS sessions."], gw: ["Payment Gateways", "Connect your mobile-money aggregator (ClickPesa, Selcom, AzamPay…)."],
   upgrade: ["Upgrade Plan", "Voucher credits, router limits and subscription billing."], maint: ["Maintenance", "Backups, video guides and security monitor."] };
-let timer, tab = location.hash.slice(1) || "home", C = {}, lastGeneratedBatch = [];
+let timer, tab = location.hash.slice(1) || "home", C = {}, lastGeneratedBatch = [], renderBusy=0, renderId=0, mutationBusy=0, dirtyTab=null; const SUITE_TABS=["sms","inv","sessions","status","rm","setup","radius","paycfg","gw","design","profile","tx","maint","upgrade"];if(SUITE_TABS.includes(tab))location.replace("manage.html#"+tab);
 function toast(t) { const e = document.createElement("div"); e.className = "toast"; e.textContent = t; document.body.append(e); setTimeout(() => e.remove(), 2600); }
-function side() { $("#sb").innerHTML = NAV.map(([k, i, l, s]) => `<button class="ni ${k === tab ? "on" : ""}" data-t="${k}"><em>${ic(i)}</em>${l}${s ? (SOON[k] ? "<u class='s'>SOON</u>" : "") : ""}</button>`).join("");
+const NAV_GROUPS=[["OVERVIEW",["home"]],["USERS & VOUCHERS",["users","vouchers","plans"]],["SESSIONS & RADIUS",["sessions","radius"]],["ROUTERS & SETUP",["status","rm","setup"]],["PAYMENTS & REPORTS",["tx","inv","reports","paycfg","gw"]],["TOOLS & BRANDING",["sms","design","maint","profile"]]];
+function side() { $("#sb").innerHTML = NAV_GROUPS.map(([label,keys]) => '<div style="font-size:10px;color:#64748b;font-weight:750;letter-spacing:1px;padding:14px 12px 5px">'+label+'</div>'+keys.map(k=>NAV.find(x=>x[0]===k)).map(([k, i, l, s]) => `<button class="ni ${k === tab ? "on" : ""}" data-t="${k}"><em>${ic(i)}</em>${l}${s ? (SOON[k] && !SUITE_TABS.includes(k) ? "<u class='s'>SOON</u>" : "") : ""}</button>`).join("")).join("");
+  $("#sb").insertAdjacentHTML("beforeend", `<a class="ni" href="noc.html?v=9" style="display:flex;text-decoration:none;background:#eaf1ff;color:#1742a0;font-weight:800;border:1px solid #c9d8ff"><em>${ic("network",18)}</em>NOC Monitoring · Big Screen ↗</a><a class="ni" href="network-map.html" style="display:flex;text-decoration:none"><em>${ic("network")}</em>Network Map</a><a class="ni" href="operations.html#monitor" style="display:flex;text-decoration:none"><em>${ic("network")}</em>SNMP & Internet Quality</a><a class="ni" href="operations.html#speed" style="display:flex;text-decoration:none"><em>${ic("chart")}</em>Speed Test</a><a class="ni" href="operations.html#support" style="display:flex;text-decoration:none"><em>${ic("sms")}</em>Customer Support</a><a class="ni" href="operations.html#inventory" style="display:flex;text-decoration:none"><em>${ic("db")}</em>Inventory</a><a class="ni" href="operations.html#technicians" style="display:flex;text-decoration:none"><em>${ic("tool")}</em>Technicians</a><a class="ni" href="operations.html#alerts" style="display:flex;text-decoration:none"><em>${ic("bell")}</em>SMS & Phone Alerts</a>`);
   document.querySelectorAll("[data-t]").forEach(b => b.onclick = () => go(b.dataset.t)); }
-function go(t) { if (t !== "batchprint") C.bonusMode = false; tab = t; location.hash = t; side(); $("#sb").classList.remove("open"); render(); }
+function go(t) { dirtyTab=null;if(SUITE_TABS.includes(t)){location.href="manage.html#"+t;return;} if (t !== "batchprint") C.bonusMode = false; tab = t; location.hash = t; side(); $("#sb").classList.remove("open"); render(); }
 $("#burger").onclick = () => $("#sb").classList.toggle("open"); $("#out").onclick = () => { localStorage.clear(); location.href = "login.html"; };
 function modal(title, html, onSave, label = "Save") {
   $("#layer").innerHTML = `<div class="modal"><div class="card"><h3 style="margin-bottom:14px">${title}</h3><div class="err" id="me"></div><form id="mf">${html}<div class="row" style="margin-top:6px"><button type="button" class="btn ghost" id="mc">Cancel</button><button class="btn">${label}</button></div></form></div></div>`;
@@ -136,7 +138,7 @@ const pay = async () => C.pay = await Api.get("/payments"), vch = async () => { 
 const chart = (d) => { const m = Math.max(1, ...d.map(x => x.total)); return d.length ? `<div class="chart">${d.map(x => `<div style="height:${Math.max(3, x.total / m * 100)}%" data-t="${x.day}: ${tzs(x.total)}"></div>`).join("")}</div>` : EM("No sales yet."); };
 const V = {
   async home() {
-    const d = await Api.get("/dashboard"), vc = d.vcount || {}, g = (k) => vc[k] || 0, tot = Object.values(vc).reduce((a, b) => a + b, 0), usedN = g("used") + g("active"), expN = g("expired") + g("revoked"), unusedN = g("unused");
+    const d = await Api.get("/dashboard"), notices = await Api.get("/notifications").catch(() => []), vc = d.vcount || {}, g = (k) => vc[k] || 0, tot = Object.values(vc).reduce((a, b) => a + b, 0), usedN = g("used") + g("active"), expN = g("expired") + g("revoked"), unusedN = g("unused");
     const pct = d.revenueYesterday ? Math.round((d.revenueToday - d.revenueYesterday) / d.revenueYesterday * 100) : null, now = new Date(), hr = now.getHours();
     const part = hr < 12 ? "Asubuhi" : hr < 16 ? "Mchana" : "Jioni", first = (user.name || "").split(" ")[0], rate = (n) => tot ? (n / tot * 100).toFixed(1) + "% (" + n + (n === unusedN ? " unused" : "") + ")" : "—";
     const spark = (a) => { if (a.length < 2) return ""; const m = Math.max(...a, 1), w = 300, hh = 40; return `<svg class="spk" viewBox="0 0 ${w} ${hh}" preserveAspectRatio="none"><polyline points="${a.map((v, k) => `${(k / (a.length - 1) * w).toFixed(1)},${(hh - 4 - v / m * (hh - 8)).toFixed(1)}`).join(" ")}" fill="none" stroke="#10b981" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`; };
@@ -155,11 +157,23 @@ const V = {
     <div class="vg"><div class="vt b">${ic("ticket", 26)}<div><small>Total Vouchers</small><b>${tot.toLocaleString()}</b></div></div><div class="vt g">${ic("check", 26)}<div><small>Active Vouchers</small><b>${(unusedN + g("active")).toLocaleString()}</b></div></div>
     <div class="vt i">${ic("user", 26)}<div><small>Used Vouchers</small><b>${usedN.toLocaleString()}</b></div></div><div class="vt r">${ic("x", 26)}<div><small>Expired Vouchers</small><b>${expN.toLocaleString()}</b></div></div></div>
     <div class="us"><h4>Voucher Usage Summary</h4><div class="kv"><span>Usage Rate:</span><b style="color:#2563eb">${rate(usedN).replace(" unused", "")} used</b></div><div class="kv"><span>Active Rate:</span><b style="color:#059669">${rate(unusedN + g("active")).replace(" unused", "")} active</b></div><div class="kv"><span>Expiry Rate:</span><b style="color:#dc2626">${rate(expN).replace(" unused", "")} expired</b></div></div></div>
+    <div class="card" style="margin:18px 0;border:1px solid #c9d8ff;background:linear-gradient(110deg,#f5f8ff,#fff)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap">
+        <div><h3 style="margin:0 0 6px;color:#173b91">CHOPANET NETWORK OPERATIONS</h3><p style="margin:0;color:var(--mut);font-size:13px">Fuatilia hali ya router, active users, bandwidth na alerts za mtandao.</p></div>
+        <a href="noc.html?v=9" class="btn" style="text-decoration:none;background:#1742a0;color:#fff">Fungua NOC Dashboard ↗</a><a href="operations.html#overview" class="btn ghost" style="text-decoration:none">ISP Operations ↗</a>
+      </div>
+      <div style="display:flex;gap:9px;flex-wrap:wrap;margin-top:14px">
+        <a href="noc.html?v=9" class="btn ghost" style="text-decoration:none">Big Screen / TV</a>
+        <a href="noc.html?v=9" class="btn ghost" style="text-decoration:none">Network Monitoring</a>
+        <a data-go="tx" class="btn ghost" style="text-decoration:none;cursor:pointer">Payment Transactions</a>
+      </div>
+    </div>
+    ${notices.length ? `<div class="card" style="margin:14px 0"><h3 style="margin:0 0 10px">Payment & Network Alerts</h3>${notices.slice(0,8).map(n=>`<div style="padding:10px 0;border-top:1px solid var(--line);display:flex;gap:10px;align-items:flex-start"><b style="color:${n.type==='bad'?'#dc2626':n.type==='warn'?'#b7791f':'#2563eb'}">${n.type==='bad'?'●':n.type==='warn'?'!':'i'}</b><span style="font-size:13px">${esc(n.text)}</span></div>`).join('')}</div>` : ''}
     ${d.pending ? `<div class="pb"><b>${ic("alert", 18)} Malipo yanayosubiri uthibitisho</b><p>Kuna miamala ${d.pending} ambayo bado haijathibitishwa na mtoa huduma wa malipo.</p><a data-go="tx">Review Transactions</a></div>` : ""}`;
   },
   async users() { await Promise.all([vch(), pks(), rts()]);
     const sessions={}; await Promise.all(C.r.map(async r=>{try{sessions[r.id]=await Api.get(`/routers/${r.id}/active`)}catch{sessions[r.id]=[]}}));
-    const active=new Set(Object.values(sessions).flat().map(x=>x.user));
+    C.usersSessions=sessions;const active=new Set(Object.values(sessions).flat().map(x=>x.user));
     const total=C.v.length, activeCount=C.v.filter(v=>active.has(v.code)).length;
     const portalLinks=C.r.map(r=>`<span class="enduser-portal-link">◉ ${esc(r.name)} <button type="button" data-user-copy="${r.id}">▣ Copy</button><a href="${location.origin}/portal?r=${r.id}" target="_blank" rel="noopener" style="color:#fff">↗</a></span>`).join("");
     return `<div class="enduser-portalbar"><strong>♧ Captive Portal Link:</strong>${portalLinks||'<small>No routers configured</small>'}</div>
@@ -181,10 +195,10 @@ const V = {
   async batchprint() { await Promise.all([pks(), rts()]); const hist=JSON.parse(localStorage.getItem("chopa_print_batches")||"[]"); const palette=[{name:"Orange",hex:"#b45309",icon:"🟠"},{name:"Blue",hex:"#2563eb",icon:"🔵"},{name:"Green",hex:"#047857",icon:"🟢"},{name:"Purple",hex:"#7c3aed",icon:"🟣"},{name:"Red",hex:"#be123c",icon:"🔴"},{name:"Teal",hex:"#0e7490",icon:"🩵"},{name:"Amber",hex:"#a16207",icon:"🟡"},{name:"Indigo",hex:"#4338ca",icon:"🔷"}]; return `<div class="batch-page-head"><div><h1>${C.bonusMode ? "🎁 Generate Bonus Vouchers" : "▣ Batch Voucher Printing"}</h1><p>${C.bonusMode ? "Tengeneza vocha za zawadi bila kurekodi mapato ya mauzo." : "Generate and print physical vouchers for distribution"}</p></div><button class="btn ghost" id="backVouchers">← Back to Vouchers</button></div><div class="batch-page-grid"><section class="batch-card"><div class="batch-card-pad"><h3><span class="plus">✚</span> ${C.bonusMode?"New Bonus Batch":"New Printing Batch"} <button type="button" class="btn ghost sm" id="autoPalette" style="float:right">☷ Auto Palette</button></h3><form id="batchPageForm"><div class="batch-field"><label>Batch Name (Optional)</label><input name="batch_name" placeholder="e.g. Mixed Pack - April"></div><div id="batchPagePlans"><div class="batch-plan-box batch-page-row"><div class="batch-field"><label>PLAN SELECTION & QUANTITY</label><select class="bp-plan" required><option value="">-- Choose Plan --</option>${C.p.map(x=>`<option value="${x.id}">${esc(x.name)} — ${tzs(x.price)}</option>`).join("")}</select></div><div class="fieldrow"><div class="batch-field" style="margin:0"><label>QUANTITY</label><input class="bp-qty" type="number" min="1" max="100" value="10" required></div><div class="batch-field" style="margin:0"><label>VOUCHER COLOR</label><select class="bp-color"><option value="auto">🎨 Auto (By Plan)</option>${palette.map(c=>`<option value="${c.hex}">${c.icon} ${c.name}</option>`).join("")}</select></div></div></div></div><button type="button" class="batch-add" id="addPagePlan">✚ Add another plan to this batch</button><div class="batch-field" style="margin-top:17px"><label>Target Router <span style="color:#dc2626">*</span></label><select name="router_id" required><option value="">-- Chagua Router --</option>${C.r.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select><small style="color:#dc2626;font-size:11px">ⓘ Lazima uchague router kabla ya kutengeneza batch.</small></div><button type="submit" class="batch-generate">${C.bonusMode ? "🎁 GENERATE BONUS VOUCHERS" : "▣ GENERATE MULTI-PLAN BATCH"}</button></form><div class="batch-notice"><b>ⓘ ${C.bonusMode?"Bonus Voucher Notice":"Credits Notice"}:</b>${C.bonusMode?"Bonus vouchers are not recorded as cash sales. They still use the selected plan duration and data limits.":"Generating a batch does not deduct your voucher credits. Credits are only deducted when a customer actually activates a voucher on the login page."}</div></div></section><section class="batch-card"><div class="batch-history-top"><div><h3>◴ Recent Batches</h3><p>History of generated printing batches</p></div><input id="batchSearch" placeholder="⌕  Search batch, router, date, code..."></div><div class="batch-table-scroll"><div id="batchHistory"></div></div></section></div>`; },
   async sessions() { await rts(); const r = C.r;
     return PH("Sessions Management", "Live hotspot users, straight from your router", `<select id="rs" style="min-width:200px">${r.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select><button class="btn" id="go">Refresh</button>`) + `<div class="card tw" id="tb">${r.length ? EM("Loading…") : EM("Add a router first.")}</div>`; },
-  async status() { await rts(); return PH("Routers Status", "Overview of all your routers", `<button class="btn" data-go="rm">Manage routers</button>`) + `<div class="gs" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">${C.r.map(x => `<div class="rc"><div class="t">${esc(x.name)}<span class="pill ${x.status}">${x.status}</span></div><div class="b">
+  async status() { await Api.get("/noc/summary").catch(()=>null);await rts(); return PH("Routers Status", "Overview of all your routers", `<button class="btn" data-go="rm">Manage routers</button>`) + `<div class="gs" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">${C.r.map(x => `<div class="rc"><div class="t">${esc(x.name)}<span class="pill ${x.status}">${x.status}</span></div><div class="b">
     <div class="kv"><span>Address</span><b>${esc(x.host)}</b></div><div class="kv"><span>HTTPS port</span><b>${x.port}</b></div><div class="kv"><span>API user</span><b>${esc(x.username)}</b></div><div class="kv"><span>Last seen</span><b>${esc(x.last_seen || "—")}</b></div>
     <div class="row" style="margin-top:12px"><button class="btn ghost sm" data-tr="${x.id}">Test connection</button><button class="btn sm" data-ses="${x.id}">Sessions</button></div></div></div>`).join("") || EM("No routers yet.")}</div>`; },
-  async rm() { await rts(); return PH("Router Manager", "Add and configure your MikroTik routers", `<button class="btn" id="addr">+ Add router</button>`) + `<div class="card tw">${C.r.length ? `<table><tr><th>Name</th><th>Address</th><th>Status</th><th>Portal ID</th><th></th></tr>${C.r.map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.host)}:${x.port}</td><td><span class="pill ${x.status}">${x.status}</span></td>
+  async rm() { await Api.get("/noc/summary").catch(()=>null);await rts(); return PH("Router Manager", "Add and configure your MikroTik routers", `<button class="btn" id="addr">+ Add router</button>`) + `<div class="card tw">${C.r.length ? `<table><tr><th>Name</th><th>Address</th><th>Status</th><th>Portal ID</th><th></th></tr>${C.r.map(x => `<tr><td><b>${esc(x.name)}</b></td><td>${esc(x.host)}:${x.port}</td><td><span class="pill ${x.status}">${x.status}</span></td>
     <td><button class="btn ghost sm" data-cp="${x.id}">Copy portal link</button> <button class="btn ghost sm" data-lg="${x.id}">MikroTik login.html</button></td><td><button class="btn ghost sm" data-tr="${x.id}">Test</button> <button class="btn danger sm" data-dr="${x.id}">Delete</button></td></tr>`).join("")}</table>` : EM("No routers yet. Add your MikroTik to start.")}</div>`; },
   async reports() {
     const days = +(C.days || 14), [d, routers] = await Promise.all([Api.get("/reports?days=" + days + (C.reportFrom ? "&from="+encodeURIComponent(C.reportFrom)+"&to="+encodeURIComponent(C.reportTo) : "") + (C.reportRouter ? "&router_id="+encodeURIComponent(C.reportRouter) : "")), rts()]);
@@ -212,15 +226,23 @@ const V = {
     return PH("Profile Settings", "Your account and security") + `<div class="cols2"><div class="card"><h3 style="margin-bottom:12px">Account</h3><form id="af">${F("Your name", "name", `value="${esc(user.name)}" required`)}${F("Business name", "business", `value="${esc(s.business)}" required`)}<button class="btn block">Save changes</button></form></div>
       <div class="card"><h3 style="margin-bottom:12px">Change password</h3><form id="cf">${F("Current password", "current", 'type="password" required autocomplete="current-password"')}${F("New password (8+ characters)", "password", 'type="password" minlength="8" required autocomplete="new-password"')}<button class="btn block">Update password</button><p style="color:var(--mut);font-size:13px">Other devices will be signed out.</p></form></div></div>`; },
 };
-async function render() {
-  clearInterval(timer); const m = $("#main"); m.innerHTML = EM("Loading…");
-  try { m.innerHTML = SOON[tab] ? PH(SOON[tab][0], SOON[tab][1]) + `<div class="card empty"><div style="color:var(--brand)">${ic("clock", 46)}</div><h3>Coming soon</h3><p>This module is part of the plan and needs its own backend work. Everything else on the left already works end-to-end.</p></div>` : await V[tab](); }
-  catch (e) { m.innerHTML = `<div class="err" style="display:block">${esc(e.message)}</div>`; return; }
-  const on = (s, f) => document.querySelectorAll(s).forEach(f), act = async (fn, ok) => { try { await fn(); if (ok) toast(ok); render(); } catch (e) { toast(e.message); } };
+function autoBlocked(){return document.hidden||mutationBusy||dirtyTab===tab||!!$("#layer").innerHTML||!!document.activeElement?.closest("#main input,#main select,#main textarea");}
+document.addEventListener("input",e=>{if(e.target.closest("#main form"))dirtyTab=tab;});
+document.addEventListener("change",e=>{if(e.target.closest("#main form"))dirtyTab=tab;});
+async function render(auto=false) {
+  auto=auto===true;if(auto&&(renderBusy||autoBlocked()))return;
+  const serial=++renderId,section=tab,m=$("#main");renderBusy++;
+  const filters=auto?Object.fromEntries(["userSearch","userStatus","q","st"].filter(id=>document.getElementById(id)).map(id=>[id,document.getElementById(id).value])):{};
+  const planFilter=auto?document.querySelector("[data-pfilter].on")?.dataset.pfilter:null;
+  try{
+  clearInterval(timer); if(!auto){dirtyTab=null;m.innerHTML=EM("Loading…");}
+  try { const html=SOON[section] ? PH(SOON[tab][0], SOON[tab][1]) + `<div class="card empty"><div style="color:var(--brand)">${ic("clock", 46)}</div><h3>Coming soon</h3><p>This module is part of the plan and needs its own backend work. Everything else on the left already works end-to-end.</p></div>` : await V[section]();if(serial!==renderId||section!==tab||auto&&autoBlocked())return;m.innerHTML=html;for(const [id,value] of Object.entries(filters)){const field=document.getElementById(id);if(field)field.value=value;}}
+  catch (e) { if(serial!==renderId||section!==tab)return;if(auto){console.warn("Dashboard refresh failed",e.message);return;}m.innerHTML = `<div class="err" style="display:block">${esc(e.message)}</div>`; return; }
+  const on = (s, f) => document.querySelectorAll(s).forEach(f), act = async (fn, ok) => { mutationBusy++;try { await fn(); if (ok) toast(ok); await render(); } catch (e) { toast(e.message); }finally{mutationBusy--;} };
   on("[data-go]", b => b.onclick = () => go(b.dataset.go));
   if (tab === "users") {
-    const live={}; await Promise.all(C.r.map(async r=>{try{live[r.id]=await Api.get(`/routers/${r.id}/active`)}catch{live[r.id]=[]}}));
-    const activeRows=Object.entries(live).flatMap(([rid,rows])=>rows.map(x=>({...x,router_id:+rid})));
+    const live=C.usersSessions||{};
+    if(serial!==renderId||section!==tab)return;const activeRows=Object.entries(live).flatMap(([rid,rows])=>rows.map(x=>({...x,router_id:+rid})));
     const drawUsers=()=>{const q=(document.querySelector("#userSearch")?.value||"").toLowerCase(),st=document.querySelector("#userStatus")?.value||"";
       const rows=C.v.filter(v=>{const isActive=activeRows.some(a=>a.user===v.code),status=v.suspended?"suspended":(v.status==="unused"?"unused":v.status);return (!st||status===st||(st==="active"&&isActive))&&(String(v.code)+" "+String(v.package)+" "+String(v.phone||"")).toLowerCase().includes(q)});
       const mb=n=>{const x=Number(n||0);return x>=1048576?(x/1048576).toFixed(1)+" MB":x>=1024?(x/1024).toFixed(0)+" KB":x+" B"};
@@ -233,7 +255,7 @@ async function render() {
     document.querySelectorAll('[data-user-copy]').forEach(b=>b.onclick=async()=>{await navigator.clipboard.writeText(`${location.origin}/portal?r=${b.dataset.userCopy}`);toast('Captive portal link copied')});
     document.querySelector('#deleteExpiredUsers').onclick=async()=>{const expired=C.v.filter(v=>['expired','revoked'].includes(v.status));if(!expired.length)return toast('No expired users to delete');if(!confirm(`Delete ${expired.length} expired/revoked users?`))return;act(async()=>{for(const v of expired){try{await Api.post(`/vouchers/${v.id}/revoke`)}catch{}}},'Expired users processed')};
   }
-  if (tab === "home") (async () => { let n = 0; try { for (const r of (await Api.get("/routers")).filter(x => x.status !== "offline")) { try { n += (await Api.get(`/routers/${r.id}/active`)).length; } catch {} } } catch {} const e = $("#actn"); if (e) e.textContent = n; })(); if ($("#gen")) $("#gen").onclick = () => go("vouchers");
+  if (tab === "home") { try { const d=await Api.get("/noc/summary"); if(serial!==renderId||section!==tab)return; const e=$("#actn");if(e)e.textContent=d.devices?.some(r=>r.status!=="online"||r.errors?.some(x=>/^(Hotspot|PPPoE):/.test(x)))?"—":d.activeUsers; } catch { if(serial===renderId&&$("#actn"))$("#actn").textContent="—"; } } if ($("#gen")) $("#gen").onclick = () => go("vouchers");
   on("[data-dp]", b => b.onclick = () => confirm("Delete this plan?") && act(() => Api.del(`/packages/${b.dataset.dp}`)));
   on("[data-dr]", b => b.onclick = () => confirm("Delete this router?") && act(() => Api.del(`/routers/${b.dataset.dr}`)));
   on("[data-tr]", b => b.onclick = () => act(async () => { const r = await Api.post(`/routers/${b.dataset.tr}/test`); toast(`Online · ${r.board} v${r.version}`); }));
@@ -269,8 +291,8 @@ async function render() {
     $("#sessionsGo").onclick = () => go("sessions");
     $("#copy").onclick = async () => { await navigator.clipboard.writeText(C.v.filter(x => x.status === "unused").map(x => x.code).join("\n")); toast("Codes copied"); };
     $("#print").onclick = () => go("batchprint"); }
-  if (tab === "sessions" && C.r.length) { const load = async () => { try { const a = await Api.get(`/routers/${$("#rs").value}/active`); $("#tb").innerHTML = a.length ? `<table><tr><th>User</th><th>IP</th><th>Uptime</th><th>↓ In</th><th>↑ Out</th></tr>${a.map(x => `<tr><td><code>${esc(x.user)}</code></td><td>${esc(x.address)}</td><td>${esc(x.uptime)}</td><td>${mb(x.bytesIn)}</td><td>${mb(x.bytesOut)}</td></tr>`).join("")}</table>` : EM("Nobody is online right now."); } catch (e) { $("#tb").innerHTML = `<div class="err" style="display:block">${esc(e.message)}</div>`; } };
-    $("#go").onclick = load; $("#rs").onchange = load; load(); timer = setInterval(load, 10000); }
+  if (tab === "sessions" && C.r.length) { let sessionBusy=false;const load = async () => {if(sessionBusy||document.hidden||tab!=="sessions"||serial!==renderId)return;sessionBusy=true;const router=$("#rs").value;try { const a = await Api.get(`/routers/${router}/active`);if(serial!==renderId||tab!=="sessions"||$("#rs").value!==router)return; $("#tb").innerHTML = a.length ? `<table><tr><th>User</th><th>IP</th><th>Uptime</th><th>↓ In</th><th>↑ Out</th></tr>${a.map(x => `<tr><td><code>${esc(x.user)}</code></td><td>${esc(x.address)}</td><td>${esc(x.uptime)}</td><td>${mb(x.bytesIn)}</td><td>${mb(x.bytesOut)}</td></tr>`).join("")}</table>` : EM("Nobody is online right now."); } catch (e) { if(serial===renderId&&tab==="sessions")$("#tb").innerHTML = `<div class="err" style="display:block">${esc(e.message)}</div>`; }finally{sessionBusy=false;} };
+    $("#go").onclick = load; $("#rs").onchange = load; load(); timer = setInterval(load, 5000); }
   if (tab === "reports") {
     const iso = d => { const x=new Date(d.getTime()-d.getTimezoneOffset()*60000); return x.toISOString().slice(0,10); };
     const to=document.querySelector('#rptTo'), from=document.querySelector('#rptFrom'), now=new Date();
@@ -309,17 +331,19 @@ async function render() {
     document.querySelectorAll('[data-dp]').forEach(b=>b.onclick=()=>{if(confirm('Delete this plan?'))act(()=>Api.del('/packages/'+b.dataset.dp),'Plan deleted');});
     $('#planUnlimited').onchange=e=>{$('#planData').disabled=e.target.checked;if(e.target.checked)$('#planData').value='';};
   }
+  if(planFilter)document.querySelectorAll("[data-pfilter]").forEach(b=>{if(b.dataset.pfilter===planFilter)b.click();});
   if (tab === "rm") $("#addr").onclick = () => modal("Add router", F("Name", "name", 'required placeholder="Main shop"') + F("Public hostname", "host", 'required placeholder="router.example.com"') + F("HTTPS port", "port", 'type="number" value="443"') + F("API username", "username", "required") + F("API password", "password", 'type="password" required'), (f) => Api.post("/routers", { ...f, port: +f.port }));
+  }finally{renderBusy--;}
 }
-let N = []; async function loadN() { try { N = await Api.get("/notifications"); $("#bn").textContent = N.length; $("#bn").hidden = !N.length; } catch {} }
-$("#bell").onclick = () => { const o = $("#np"); if (o) return o.remove(); const d = document.createElement("div"); d.id = "np"; d.className = "np";
-  d.innerHTML = N.length ? N.map(n => `<button class="nt ${n.type}" data-n="${n.go}">${esc(n.text)}</button>`).join("") : '<div class="empty">All good — nothing needs attention.</div>'; document.body.append(d);
-  d.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { d.remove(); go(b.dataset.n); }); };
-loadN(); setInterval(loadN, 60000);
+let N = [], notificationBusy=false; async function loadN() { if(notificationBusy||document.hidden)return;notificationBusy=true;try { N = await Api.get("/notifications"); $("#bn").textContent = N.length; $("#bn").hidden = !N.length;const panel=$("#np");if(panel)drawNotificationPanel(panel); } catch {}finally{notificationBusy=false;} }
+function drawNotificationPanel(d){d.innerHTML = N.length ? N.map(n => `<button class="nt ${n.type}" data-n="${n.go}">${esc(n.text)}</button>`).join("") : '<div class="empty">All good — nothing needs attention.</div>'; d.querySelectorAll("[data-n]").forEach(b => b.onclick = () => { d.remove(); go(b.dataset.n); });}
+$("#bell").onclick = () => { const o = $("#np"); if (o) return o.remove(); const d = document.createElement("div"); d.id = "np"; d.className = "np";document.body.append(d);drawNotificationPanel(d);};
+loadN(); setInterval(loadN, 5000);
 // Keep dashboard sales/revenue cards in sync with payments and successful voucher logins.
 // The Worker remains the source of truth; this refresh only re-reads the D1-backed dashboard API.
 let dashboardRefreshTimer = setInterval(() => {
-  if (tab === "home" && !document.hidden) render();
-}, 120000); // Refresh dashboard every 2 minutes.
+  if (["home","users","tx","vouchers","plans","status","rm","reports"].includes(tab)&&!autoBlocked()&&!renderBusy) void render(true);
+}, 5000); // Refresh live data every five seconds; preserve active edits.
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){void loadN();if(["home","users","tx","vouchers","plans","status","rm","reports"].includes(tab))void render(true);}});
 side(); render();
 </script></body></html>

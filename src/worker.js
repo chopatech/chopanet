@@ -1,3 +1,7 @@
+import { networkMap } from './network-map.js';
+import { managementSuite } from './suite.js';
+import { operations } from './operations.js';
+import { browserSpeed } from './browser-speed.js';
 // Chopanet — Cloudflare Worker API (D1 + Web Crypto). Static UI is served from /public by the assets binding.
 const J = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const E = (m, s = 400) => J({ error: m }, s);
@@ -63,7 +67,10 @@ const phoneTZ = (p) => { const d = String(p).replace(/\D/g, ''); return /^0[67]\
 async function ros(env, r, method, path, body) {
   const res = await fetch(`https://${r.host}:${r.port}/rest${path}`, {
     method, headers: { Authorization: 'Basic ' + btoa(`${r.username}:${await decrypt(env, r.password_enc)}`), 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(8000) });
+    body: body ? JSON.stringify(body) : undefined, redirect: 'manual', signal: AbortSignal.timeout(8000) });
+  // Manual mode works on older Workers and prevents forwarding router credentials.
+  if (res.status >= 300 && res.status < 400)
+    throw new Error(`Router returned HTTP ${res.status} redirect. Check HTTPS hostname, port and REST endpoint; redirects are not followed.`);
   const raw = await res.text();
   if (!res.ok) {
     // Preserve RouterOS's diagnostic body so the dashboard can show the real
@@ -71,8 +78,16 @@ async function ros(env, r, method, path, body) {
     const detail = String(raw || res.statusText || 'No response body').replace(/\s+/g, ' ').slice(0, 500);
     throw new Error(`Router answered ${res.status} (${method} ${path}): ${detail}`);
   }
-  if (!raw) return null;
-  try { return JSON.parse(raw); } catch { return raw; }
+  if (!raw && method !== 'GET') return null;
+  let data;
+  try { data=JSON.parse(raw); } catch {
+    if(method==='GET')throw new Error('Router did not return REST JSON. Check the HTTPS host, port and authentication.');
+    if(!raw)return null;
+    throw new Error('Router returned non-JSON response; verify HTTPS REST endpoint.');
+  }
+  if(method==='GET'&&path.split('?')[0]==='/system/resource'&&(!data||typeof data!=='object'||Array.isArray(data)||!('board-name' in data||'version' in data||'uptime' in data||'cpu-load' in data)))
+    throw new Error('Router returned unexpected resource data. Check RouterOS REST endpoint and permissions.');
+  return data;
 }
 const uptime = (m) => `${Math.floor(m / 60)}h${m % 60 ? (m % 60) + 'm' : ''}`;
 
@@ -147,7 +162,7 @@ async function reconcile(env, p) { // catch-up when a webhook was missed: ask In
   try {
     const c = await ipCall(env, 'GET', `/v1/collections/${encodeURIComponent(p.provider_ref)}`);
     if (c.status === 'successful') return await confirm(env, p.reference, c.amount ?? c.gross_amount);
-    if (c.status === 'failed' || c.status === 'cancelled') { await run(env, `UPDATE payments SET status='failed' WHERE id=? AND status='pending'`, p.id); return await first(env, 'SELECT * FROM payments WHERE id=?', p.id); }
+    if (c.status === 'failed' || c.status === 'cancelled') { const failedChange=await run(env, `UPDATE payments SET status='failed' WHERE id=? AND status='pending'`, p.id); if(failedChange.meta.changes)await ops.paymentFailure(env,p.id); return await first(env, 'SELECT * FROM payments WHERE id=?', p.id); }
   } catch (e) { console.error('reconcile', e.message); }
   return p;
 }
@@ -167,7 +182,8 @@ async function register({ env, body: b }) {
 async function login({ env, body: b }) {
   const id = str(b?.username, 1, 120)?.toLowerCase();
   if (!id || typeof b.password !== 'string') return E('Invalid request');
-  const u = await first(env, 'SELECT * FROM users WHERE email=?', id);
+  let u = await first(env, 'SELECT * FROM users WHERE email=?', id);
+  if(!u&&!id.includes('@'))u=await first(env,'SELECT u.* FROM users u JOIN suite_profiles p ON p.user_id=u.id WHERE p.username=?',id);
   if (!u || !u.active) return E('Invalid credentials', 401);
   if (u.locked_until && u.locked_until > Date.now()) return E('Account locked for a few minutes. Try again later.', 429);
   if (!(await checkPw(b.password, u.password_hash))) {
@@ -226,7 +242,7 @@ const safeR = (r) => ({ id: r.id, name: r.name, host: r.host, port: r.port, user
 const listRouters = async ({ env, user }) => J((await all(env, 'SELECT * FROM routers WHERE org_id=?', user.org)).map(safeR));
 async function addRouter({ env, user, body: b }) {
   const name = str(b?.name, 1, 60), host = str(b?.host, 3, 255), un = str(b?.username, 1, 60), port = num(b?.port ?? 443);
-  if (!name || !host || !un || !(port > 0 && port < 65536) || typeof b.password !== 'string') return E('Fill in name, host, username and password');
+  if (!name || !host || !/^[A-Za-z0-9.-]+$/.test(host) || !un || !(port > 0 && port < 65536) || typeof b.password !== 'string') return E('Fill in name, host, username and password');
   let enc; try { enc = await encrypt(env, b.password); } catch (e) { console.error(e); return E('Server setup incomplete: the ENC_KEY secret is missing or not 64 hex characters. Run: openssl rand -hex 32 , then: wrangler secret put ENC_KEY , then wrangler deploy.', 500); }
   const r = await run(env, 'INSERT INTO routers(org_id,name,host,port,username,password_enc) VALUES(?,?,?,?,?,?)', user.org, name, host, port, un, enc);
   return J(safeR(await first(env, 'SELECT * FROM routers WHERE id=?', r.meta.last_row_id)), 201);
@@ -457,7 +473,8 @@ const listPay = async ({ env, user }) => {
 async function portalPk({ env, params }) {
   const r = await first(env, 'SELECT org_id,name FROM routers WHERE id=?', +params[0]); if (!r) return E('Unknown hotspot', 404);
   const st = await getSet(env, r.org_id), org = await first(env, 'SELECT name FROM orgs WHERE id=?', r.org_id);
-  return J({ hotspot: r.name, brand: st.brand || org.name, welcome: st.welcome || '', color: st.color || '', pay_number: st.pay_number || '', pay_name: st.pay_name || '', pay_note: st.pay_note || '', packages: await all(env, 'SELECT id,name,price,duration_minutes,data_mb FROM packages WHERE org_id=? AND active=1', r.org_id) });
+  const site=await first(env,'SELECT brand FROM suite_site_brand WHERE router_id=? AND org_id=?',+params[0],r.org_id);
+  return J({ hotspot:r.name, brand:site?.brand || st.brand || org.name,welcome:st.welcome||'',headline:st.headline||'',color:st.color||'',secondary:st.secondary||'',background:st.background||'',template:st.template||'classic',font:st.font||'system',logo:st.logo||'',gateway_enabled:st.gateway_enabled!==false,manual_info:st.manual_info===true,pay_number:st.manual_info===true?st.pay_number||'':'',pay_name:st.manual_info===true?st.pay_name||'':'',pay_note:st.manual_info===true?st.pay_note||'':'',packages: await all(env, 'SELECT id,name,price,duration_minutes,data_mb FROM packages WHERE org_id=? AND active=1', r.org_id) });
 }
 const usesMock = (env) => env.PAYMENTS_PROVIDER === 'mock'; // anything else = live (fail-safe: a typo can never open free vouchers)
 async function checkout({ env, body: b }) {
@@ -465,6 +482,7 @@ async function checkout({ env, body: b }) {
   const r = await first(env, 'SELECT * FROM routers WHERE id=?', num(b?.router_id));
   const pkg = r && await first(env, 'SELECT * FROM packages WHERE id=? AND org_id=? AND active=1', num(b?.package_id), r.org_id); // price from DB, never client
   if (!pkg) return E('Kifurushi hakipatikani', 404);
+  if(pkg.price>0&&(await getSet(env,r.org_id)).gateway_enabled===false)return E('Malipo ya mtandaoni yamezimwa. Tumia vocha au wasiliana na ofisi.',409);
   // InfinityPay requires at least TZS 1,000 for Tigo/Mixx prefixes 065, 067, 071 and 077.
   const national = phone.slice(3);
   if (/^(65|67|71|77)/.test(national) && pkg.price < 1000)
@@ -484,7 +502,7 @@ async function checkout({ env, body: b }) {
     return J({ reference: ref, amount: pkg.price }, 202);
   } catch (e) {
     console.error('checkout push failed', { message: e.message, code: e.providerCode || 'UNKNOWN', status: e.httpStatus || 0 });
-    await run(env, `UPDATE payments SET status='failed' WHERE id=?`, ins.meta.last_row_id);
+    const failedChange=await run(env, `UPDATE payments SET status='failed' WHERE id=? AND status='pending'`, ins.meta.last_row_id); if(failedChange.meta.changes)await ops.paymentFailure(env,ins.meta.last_row_id);
     const safeMessage = e.providerCode === 'AMOUNT_BELOW_OPERATOR_MINIMUM'
       ? 'Kiasi hiki ni kidogo kwa mtandao wako wa simu. Chagua kifurushi cha bei ya juu.'
       : e.providerCode === 'insufficient_scope' || e.httpStatus === 403
@@ -513,7 +531,7 @@ async function processWebhookEvent(env, e, ref, event) {
   if (/^collection\.success(ful)?$/.test(event)) {
     await confirm(env, ref, e.amount ?? e.gross_amount);
   } else if (/^collection\.failed$/.test(event)) {
-    await run(env, `UPDATE payments SET status='failed' WHERE reference=? AND status='pending'`, ref);
+    const changed=await run(env, `UPDATE payments SET status='failed' WHERE reference=? AND status='pending'`, ref); if(changed.meta.changes){const failed=await first(env,'SELECT id FROM payments WHERE reference=?',ref);if(failed)await ops.paymentFailure(env,failed.id);}
   } else if (event === 'collection.reversed') {
     console.error('PAYMENT REVERSED', ref);
     await run(env, `UPDATE payments SET status='reversed' WHERE reference=? AND status='paid'`, ref);
@@ -545,14 +563,46 @@ async function activeR({ env, user, params }) {
   catch (e) { return E('Router unreachable: ' + e.message, 502); }
 }
 
+
+// Read-only NOC snapshot. RouterOS counters are cumulative; the browser calculates
+// short-interval Mbps from counter deltas. Unsupported endpoints are reported per router.
+async function nocSummary({ env, user }) {
+  const rows = await all(env, 'SELECT * FROM routers WHERE org_id=? ORDER BY id', user.org);
+  const devices = await Promise.all(rows.map(async (r) => {
+    const item = { id:r.id, name:r.name, host:r.host, status:'unknown', hotspot:[], pppoe:[], resources:null, interfaces:[], errors:[] };
+    try {
+      const [hot, ppp, resources, interfaces] = await Promise.all([
+        ros(env,r,'GET','/ip/hotspot/active').catch(e=>{item.errors.push('Hotspot: '+e.message);return []}),
+        ros(env,r,'GET','/ppp/active').catch(e=>{item.errors.push('PPPoE: '+e.message);return []}),
+        ros(env,r,'GET','/system/resource').catch(e=>{item.errors.push('Resources: '+e.message);return null}),
+        ros(env,r,'GET','/interface').catch(e=>{item.errors.push('Interfaces: '+e.message);return []})
+      ]);
+      item.hotspot = (Array.isArray(hot)?hot:[]).map(x=>({user:x.user||x.name||'',address:x.address||'',uptime:x.uptime||''}));
+      item.pppoe = (Array.isArray(ppp)?ppp:[]).map(x=>({user:x.name||x.user||'',address:x.address||'',uptime:x.uptime||''}));
+      item.resources = resources ? { board:resources['board-name']||'', version:resources.version||'', uptime:resources.uptime||'', cpuLoad:Number(resources['cpu-load']||0), freeMemory:Number(resources['free-memory']||0), totalMemory:Number(resources['total-memory']||0) } : null;
+      item.interfaces = (Array.isArray(interfaces)?interfaces:[]).map(x=>({name:x.name||'',running:x.running===true||x.running==='true',rx:x['rx-byte']!=null && x['rx-byte']!=='' && Number.isFinite(Number(x['rx-byte'])) ? Number(x['rx-byte']) : null,tx:x['tx-byte']!=null && x['tx-byte']!=='' && Number.isFinite(Number(x['tx-byte'])) ? Number(x['tx-byte']) : null}));
+      item.status = resources ? 'online' : 'offline';
+      await run(env, "UPDATE routers SET status=?,last_seen=CASE WHEN ?='online' THEN datetime('now') ELSE last_seen END WHERE id=?", item.status,item.status,r.id);
+    } catch(e) { item.status='offline'; item.errors.push(e.message); }
+    return item;
+  }));
+  const hotspot = devices.reduce((n,d)=>n+d.hotspot.length,0);
+  const pppoe = devices.reduce((n,d)=>n+d.pppoe.length,0);
+  return J({ generatedAt:new Date().toISOString(), activeUsers:hotspot+pppoe, hotspotUsers:hotspot, pppoeUsers:pppoe, onlineRouters:devices.filter(d=>d.status==='online').length, totalRouters:devices.length, devices });
+}
+
 // ---------- settings, profile, notifications, sync, reports ----------
-const SET = { brand: [1, 40], welcome: [0, 200], pay_number: [0, 20], pay_name: [0, 60], pay_note: [0, 300] };
+const SET = { headline: [0,80], brand: [1, 40], welcome: [0, 200], pay_number: [0, 20], pay_name: [0, 60], pay_note: [0, 300] };
 async function getSet(env, org) { const r = await first(env, 'SELECT json FROM settings WHERE org_id=?', org); try { return r ? JSON.parse(r.json) : {}; } catch { return {}; } }
 async function settingsGet({ env, user }) { const o = await first(env, 'SELECT name FROM orgs WHERE id=?', user.org); return J({ business: o.name, ...(await getSet(env, user.org)) }); }
 async function settingsPut({ env, user, body: b }) {
   const next = await getSet(env, user.org);
   for (const [k, [mn, mx]] of Object.entries(SET)) { if (b?.[k] === undefined) continue; const v = String(b[k]).trim(); if (v.length < mn || v.length > mx) return E(`Invalid ${k.replace('_', ' ')}`); next[k] = v; }
   if (b?.color !== undefined) { if (!/^#[0-9a-fA-F]{6}$/.test(b.color)) return E('Invalid colour'); next.color = b.color; }
+  for (const k of ['secondary','background']) { if(b?.[k]!==undefined){if(!/^#[0-9a-fA-F]{6}$/.test(b[k]))return E('Invalid colour');next[k]=b[k];} }
+  for(const [k,values] of Object.entries({template:['classic','tiles'],font:['system','rounded','serif']})){if(b?.[k]!==undefined){if(!values.includes(b[k]))return E('Invalid '+k);next[k]=b[k];}}
+  if(b?.logo!==undefined){if(typeof b.logo!=='string'||b.logo.length>140000||(b.logo&&!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(b.logo)))return E('Use a PNG, JPEG or WebP logo under 100 KB');next.logo=b.logo;}
+  for(const k of ['gateway_enabled','manual_info']){if(b?.[k]!==undefined){if(typeof b[k]!=='boolean')return E('Invalid option');next[k]=b[k];}}
   if (b?.business !== undefined) { const n = str(b.business, 1, 120); if (!n) return E('Invalid business name'); await run(env, 'UPDATE orgs SET name=? WHERE id=?', n, user.org); }
   await run(env, 'INSERT INTO settings(org_id,json) VALUES(?,?) ON CONFLICT(org_id) DO UPDATE SET json=excluded.json', user.org, JSON.stringify(next));
   return J({ ok: true });
@@ -569,6 +619,8 @@ async function notifs({ env, user: { org } }) {
   const out = [], n = async (sql) => (await first(env, sql, org)).n;
   const pend = await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='pending' AND created_at<datetime('now','-10 minutes')`);
   if (pend) out.push({ type: 'warn', text: `${pend} payment(s) pending for over 10 minutes`, go: 'tx' });
+  const failed = await all(env, `SELECT phone,amount,reference,created_at FROM payments WHERE org_id=? AND status='failed' AND created_at>=datetime('now','-24 hours') ORDER BY created_at DESC LIMIT 8`, org);
+  for (const p of failed) out.push({ type:'bad', text:`Malipo yameshindwa · ${p.phone} · TSh ${Number(p.amount).toLocaleString('en-US')} · ${p.reference}`, go:'tx' });
   for (const r of await all(env, `SELECT name FROM routers WHERE org_id=? AND status='offline'`, org)) out.push({ type: 'bad', text: `Router ${r.name} is offline`, go: 'status' });
   const np = await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND COALESCE(is_bonus,0)=0 AND router_id IS NOT NULL AND pushed=0 AND status='unused'`);
   if (np) out.push({ type: 'bad', text: `${np} voucher(s) were not delivered to the router`, go: 'vouchers' });
@@ -626,11 +678,19 @@ async function reports({ env, user: { org }, url }) {
   });
 }
 const ADM = ['owner', 'admin'], STAFF = ['owner', 'admin', 'manager', 'cashier'];
+const ops = operations({J,E,first,all,run,sha,encrypt,decrypt,rand,hex,phoneTZ,str});
+const speed = browserSpeed({J,E,run,first,authUser,sha,hmac,hex,rand,b64u,unb64u,te});
+const suite = managementSuite({J,E,first,all,run,ros,sha,hex,rand,decrypt,encrypt,phoneTZ,str,checkPw,getSet});
+const mapModule=networkMap({J,E,first,all,run,ros,hmac,hex,str});
 const routes = [
+  ...mapModule.routes,
+  ...suite.routes,
+  ...ops.routes,
   ['GET', /^\/api\/hotspot\/login$/, hotspotLogin],
   ['POST', /^\/api\/auth\/register$/, register], ['POST', /^\/api\/auth\/login$/, login],
   ['POST', /^\/api\/auth\/forgot-password$/, forgot], ['POST', /^\/api\/auth\/reset-password$/, reset],
   ['GET', /^\/api\/auth\/me$/, me, true], ['GET', /^\/api\/dashboard$/, dashboard, true],
+  ['GET', /^\/api\/noc\/summary$/, nocSummary, true],
   ['GET', /^\/api\/routers$/, listRouters, true], ['POST', /^\/api\/routers$/, addRouter, ADM],
   ['DELETE', /^\/api\/routers\/(\d+)$/, delRouter, ADM], ['POST', /^\/api\/routers\/(\d+)\/test$/, testRouter, [...ADM, 'technician']],
   ['GET', /^\/api\/routers\/(\d+)\/active$/, activeR, [...ADM, 'technician', 'manager']], ['GET', /^\/api\/packages$/, listPk, true], ['POST', /^\/api\/packages$/, addPk, ADM], ['PUT', /^\/api\/packages\/(\d+)$/, editPk, ADM], ['DELETE', /^\/api\/packages\/(\d+)$/, delPk, ADM],
@@ -641,10 +701,12 @@ const routes = [
   ['GET', /^\/api\/pay\/status\/([A-Z0-9]+)$/, payStatus], ['POST', /^\/api\/pay\/webhook$/, webhook],
 ];
 export default {
-  async scheduled(event, env, ctx) { ctx.waitUntil(expireVouchers(env)); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(expireVouchers(env)); ctx.waitUntil(ops.tick(env).catch(e=>console.warn('Operations scheduler:',e.message))); },
   async fetch(req, env, ctx) {
     const p = new URL(req.url).pathname.replace(/(.)\/$/, '$1');
     try {
+      // Dispatch binary uploads before the generic JSON body reader.
+      if(p.startsWith('/api/ops/browser-speed/'))return await speed.handle(req,env);
       for (const [m, re, fn, auth] of routes) {
         const x = m === req.method && re.exec(p); if (!x) continue;
         const c = { req, env, ctx, params: x.slice(1), url: new URL(req.url) };

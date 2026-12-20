@@ -47,7 +47,7 @@ body{min-height:100vh;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Aria
 .lnk{background:none;border:0;color:#1a43a8;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;margin-top:8px}
 .ft{background:#0a2a73;border-top:3px solid #f5c518;text-align:center;padding:13px;font-size:13.5px;font-weight:600;color:#b9c4dd;letter-spacing:.3px}
 [hidden]{display:none!important}
-</style></head><body>
+.custom-theme .hd,.custom-theme .ft{background:var(--portal-primary,#0a2a73)}.custom-theme .pk,.custom-theme .go{background:var(--portal-primary,#0a2a73)}.custom-theme .pill,.custom-theme .bar{background:var(--portal-secondary,#f5c518)}.custom-theme .pk.on{outline-color:var(--portal-secondary,#f5c518)}.portal-tiles .grid{grid-template-columns:repeat(2,1fr)}.portal-tiles .pk{min-height:110px}.portal-tiles .card{border-radius:14px}.portal-tiles .karibu{font:700 24px system-ui}.portal-tiles .hd{padding:24px 12px}.custom-logo{max-width:120px;max-height:90px;object-fit:contain;display:block;margin:0 auto 12px}.manual-info{background:#fff;border:1px solid #d5deea;border-radius:12px;padding:12px;white-space:pre-line;font-size:13px;margin-top:12px}</style></head><body>
 <div class="card">
   <div class="hd">
     <svg class="wifi-mark" viewBox="0 0 72 60" role="img" aria-label="Wi-Fi">
@@ -63,7 +63,7 @@ body{min-height:100vh;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Aria
   </div>
   <div class="bd">
     <h2 class="ttl"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2a62d9" stroke-width="2.6" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.7 12.4a9.5 9.5 0 0 1 12.6 0M8.9 15.7a5 5 0 0 1 6.2 0"/><circle cx="12" cy="19.2" r="1.2" fill="#2a62d9" stroke="none"/></svg>Chagua Kifurushi Chako</h2>
-    <div class="grid" id="list"></div>
+    <div class="grid" id="list"></div><div id="manualInfo" class="manual-info" hidden></div>
     <div class="or">AU</div>
     <div class="box">
       <form id="f" autocomplete="off">
@@ -76,7 +76,7 @@ body{min-height:100vh;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Aria
       <div class="done" id="done" hidden><b>Malipo yamepokelewa!</b><div><span class="code" id="code"></span></div><p style="margin:0;font-size:13px;color:#4b5f8a" id="dn">Tumia vocha hii kuunganisha.</p><button class="go" id="conn" type="button" hidden>Unganisha sasa</button></div>
     </div>
   </div>
-  <div class="ft">Chopanet WiFi Billing</div>
+  <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:14px;padding:14px;background:#f6f9ff"><a id="opsSupport" class="lnk" href="support.html" style="font-size:13px">Msaada kwa wateja</a><a id="opsSpeed" class="lnk" hidden target="_blank" rel="noopener noreferrer" style="font-size:13px">Speed Test ↗</a></div><div class="ft">Chopanet WiFi Billing</div>
 </div>
 <script src="js/api.js"></script>
 <script>
@@ -131,7 +131,16 @@ function setMode() {
 }
 
 Api.pub.get("/pay/packages/" + rid + "?pv=20261208-3&_=" + Date.now()).then(d => {
-  pkgs = Array.isArray(d.packages) ? d.packages : []; $("brand").textContent = d.brand || d.hotspot; document.title = d.brand || d.hotspot; if (d.welcome) $("sub").textContent = d.welcome;
+  pkgs = Array.isArray(d.packages) ? d.packages.filter(p=>d.gateway_enabled!==false||p.price===0) : [];
+  if(d.color||d.secondary||d.template==='tiles')document.body.classList.add('custom-theme');
+  for(const [key,v] of [['--portal-primary',d.color],['--portal-secondary',d.secondary]])if(/^#[0-9a-f]{6}$/i.test(v||''))document.body.style.setProperty(key,v);
+  if(/^#[0-9a-f]{6}$/i.test(d.background||''))document.body.style.background=d.background;
+  if(d.font==='serif')document.body.style.fontFamily='Georgia,serif';if(d.font==='rounded')document.body.style.fontFamily='"Trebuchet MS",system-ui';
+  if(d.template==='tiles')document.body.classList.add('portal-tiles');
+  if(d.headline)document.querySelector('.karibu').textContent=d.headline;
+  if(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(d.logo||'')){const img=document.createElement('img');img.src=d.logo;img.alt='Logo';img.className='custom-logo';document.querySelector('.wifi-mark').replaceWith(img);}
+  if(d.manual_info&&d.pay_number){$('manualInfo').hidden=false;$('manualInfo').textContent='Malipo ya mkono — wasiliana na ofisi kwa uthibitisho. Haitoi vocha moja kwa moja.\n'+d.pay_number+' · '+d.pay_name+'\n'+d.pay_note;}
+   $("brand").textContent = d.brand || d.hotspot; document.title = d.brand || d.hotspot; if (d.welcome) $("sub").textContent = d.welcome;
   $("list").innerHTML = pkgs.map(p => { const [n, u] = dur(p.duration_minutes);
     return `<button class="pk" type="button" data-id="${p.id}"><span><div class="n">${n}</div><div class="u">${u}</div></span><div class="nm">${esc(p.name)}</div><span class="pill">${p.price === 0 ? "FREE" : `<small>TZS</small>${p.price.toLocaleString()}`}</span></button>`; }).join("")
     || '<p style="grid-column:1/-1;text-align:center;color:#4b5f8a">Hakuna vifurushi kwa sasa.</p>';
@@ -178,4 +187,6 @@ function finish(code, phone) {
   if (loginUrl) { $("dn").textContent = "Tunakuunganisha…"; $("conn").hidden = false; $("conn").onclick = () => connect(code); setTimeout(() => connect(code), 1200); }
   else $("dn").textContent = "Hifadhi vocha hii, kisha iweke kwenye ukurasa wa kuunganisha WiFi.";
 }
+
+if (Number.isInteger(rid)&&rid>0){document.getElementById('opsSupport').href='support.html'+location.search;Api.pub.get('/ops/portal/'+rid).then(c=>{if(c.speed_url){const u=new URL(c.speed_url);if(u.protocol==='https:'){const a=document.getElementById('opsSpeed');a.href=u.href;a.hidden=false;}}}).catch(()=>{});}
 </script></body></html>

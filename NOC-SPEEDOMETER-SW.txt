@@ -1,0 +1,11 @@
+CHOPANET NOC — SPEEDOMETER
+Mabadiliko kutoka chopanet-noc-live-speed-5-seconds.zip:
+- Gauge ya Live Speed Test imebadilishwa kuwa speedometer ya ChopaNet yenye mshale unaosogea.
+- Scale ya Mbps: 0, 10, 25, 50, 100, 200, 300, 500, 1000. Nafasi za labels hazina interval sawa kwa Mbps; software hutumia piecewise mapping inayolingana na labels.
+- Mshale na arc ni kasi inayopimwa, si asilimia ya test. Ping (ms), test ambayo haijakamilika, error na stale hazionyeshwi kama Mbps ya kweli. Juu ya 1,000 Mbps pointer hufika mwisho lakini namba halisi hubaki.
+- Kipimo kikikamilika gauge inaonyesha Download Mbps. Upload, Ping na Jitter zinaendelea kwenye kadi husika. Auto quick test kila sekunde 5, Pause/Resume na Full Test zimehifadhiwa.
+- Muonekano mpya una rangi za ChopaNet; hau-copy interface ya huduma nyingine wala namba kwenye screenshot.
+- WAN traffic, router availability, office agent, malipo, vouchers, DB na router redirect fix zimehifadhiwa.
+
+UPDATE
+Extract ZIP, fungua chopanet-main, hifadhi config na DB ID yako iliyopo, npx wrangler deploy. Ctrl+F5, fungua NOC Big Screen. Hakuna migration mpya kwa update hii ikiwa migration ya Management Suite ilishafanywa. UI/API simulated tests kuthibitisha needle mapping, cap, stale na matokeo ya speed test zimepita. Live server test bado inahitajika.

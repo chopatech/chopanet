@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="sw">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#081411"><title>ChopaNet | Network Operations Center</title>
+<link rel="icon" href="icon-192.png"><link rel="stylesheet" href="css/noc.css?v=6">
+</head>
+<body data-speed-view="noc">
+<div class="shell">
+  <aside class="rail" aria-label="Navigation">
+    <a class="mark" href="dashboard.html" title="ChopaNet Admin"><img src="brand-mark.png" alt="ChopaNet"></a>
+    <a href="#overview" class="rail-link selected" title="Overview" aria-label="Overview">▦</a>
+    <a href="#speed-panel" class="rail-link" title="Speed Test" aria-label="Speed Test">↕</a>
+    <a href="network-map.html" class="rail-link" title="Network Map" aria-label="Network Map">⌖</a>
+    <a href="#topology" class="rail-link" title="Network topology" aria-label="Network topology">⌘</a>
+    <a href="#traffic-panel" class="rail-link" title="Traffic" aria-label="Traffic">⌁</a>
+    <a href="#devices-panel" class="rail-link" title="Devices" aria-label="Devices">▤</a>
+    <a href="#alert-panel" class="rail-link" title="Alerts" aria-label="Alerts">♧</a>
+    <div class="rail-space"></div><a href="dashboard.html" class="rail-link" title="Rudi Admin" aria-label="Rudi Admin">←</a>
+  </aside>
+  <div class="workspace" id="overview">
+    <header class="topbar">
+      <div class="wordmark">CHOPA<span>NET</span><span class="wordmark-sub"> / NOC</span></div>
+      <div class="topcontrols">
+        <div class="connection" id="connection"><span class="dot"></span><span id="connection-text">Connecting</span></div>
+        <span id="clock" class="clock">—</span>
+        <button class="button" id="refresh" title="Soma taarifa upya">↻ <span>Refresh</span></button>
+        <button class="button accent" id="kiosk" title="Fullscreen">⛶ <span>Big Screen</span></button>
+        <a class="button" href="network-map.html">Network Map</a><a class="button back" href="dashboard.html">Admin ↗</a>
+      </div>
+    </header>
+    <main>
+      <div class="heading">
+        <div><div class="eyebrow">NETWORK OPERATIONS CENTER</div><h1>Network overview</h1><p>Ufuatiliaji wa mtandao na malipo kwa wakati mmoja.</p></div>
+        <div class="update-label"><span class="pulse"></span> <span id="updated">Inasubiri taarifa za kwanza</span><small>Auto refresh · 5s</small></div>
+      </div>
+      <div id="err" class="error" role="alert" hidden></div>
+      <section class="kpis" aria-label="Network summary">
+        <article class="panel kpi"><div class="kpi-head"><span>ACTIVE SESSIONS</span><span class="symbol teal">◉</span></div><div class="metric" id="users">—</div><div class="kpi-foot"><span>Hotspot <b id="hot">—</b></span><span>PPPoE <b id="ppp">—</b></span></div></article>
+        <article class="panel kpi"><div class="kpi-head"><span>SPEED TEST · DOWNLOAD</span><span class="symbol teal">↓</span></div><div class="metric"><span id="native-down">—</span><small>Mbps</small></div><div class="kpi-foot">Hiki kifaa → ChopaNet · 5s</div></article>
+        <article class="panel kpi"><div class="kpi-head"><span>SPEED TEST · UPLOAD</span><span class="symbol blue">↑</span></div><div class="metric"><span id="native-up">—</span><small>Mbps</small></div><div class="kpi-foot">Hiki kifaa → ChopaNet · 5s</div></article>
+        <article class="panel kpi"><div class="kpi-head"><span>ROUTERS ONLINE</span><span class="symbol green">⌘</span></div><div class="metric" id="routers">—</div><div class="kpi-foot"><span><i class="tiny-dot green-dot"></i> <b id="online-count">—</b> online</span><span><i class="tiny-dot red-dot"></i> <b id="offline-count">—</b> offline</span></div></article>
+        <article class="panel kpi alert-kpi"><div class="kpi-head"><span>FAILED PAYMENTS</span><span class="symbol amber">!</span></div><div class="metric" id="failed-count">—</div><div class="kpi-foot">Recent alerts · <a href="dashboard.html#tx">Transactions ↗</a></div></article>
+      </section>
+      <div class="middle">
+        <section class="panel health speed-health" id="speed-panel" aria-labelledby="health-title">
+          <div class="panel-heading"><div><h2 id="health-title">Live Speed Test</h2><p>Auto · kila sekunde 5</p></div><span class="section-tag live-pill" id="live-state">READY</span></div>
+          <div class="gauge-wrap speedometer-wrap">
+            <div class="meter speed-dial" id="speed-dial" role="img" aria-label="Speedometer: no measurement yet">
+              <div class="dial-track" aria-hidden="true"></div>
+              <div class="dial-fill" aria-hidden="true"></div>
+              <div class="dial-face" aria-hidden="true"></div>
+              <span class="dial-tick" style="--x:17.060%;--y:77.640%;--a:-130.000deg" aria-hidden="true"></span><span class="dial-label" style="--x:22.805%;--y:72.819%" aria-hidden="true">0</span><span class="dial-tick" style="--x:7.368%;--y:55.613%;--a:-97.500deg" aria-hidden="true"></span><span class="dial-label" style="--x:14.804%;--y:54.634%" aria-hidden="true">10</span><span class="dial-tick" style="--x:11.029%;--y:31.827%;--a:-65.000deg" aria-hidden="true"></span><span class="dial-label" style="--x:17.826%;--y:34.997%" aria-hidden="true">25</span><span class="dial-tick" style="--x:26.896%;--y:13.734%;--a:-32.500deg" aria-hidden="true"></span><span class="dial-label" style="--x:30.926%;--y:20.060%" aria-hidden="true">50</span><span class="dial-tick" style="--x:50.000%;--y:7.000%;--a:0.000deg" aria-hidden="true"></span><span class="dial-label" style="--x:50.000%;--y:14.500%" aria-hidden="true">100</span><span class="dial-tick" style="--x:73.104%;--y:13.734%;--a:32.500deg" aria-hidden="true"></span><span class="dial-label" style="--x:69.074%;--y:20.060%" aria-hidden="true">200</span><span class="dial-tick" style="--x:88.971%;--y:31.827%;--a:65.000deg" aria-hidden="true"></span><span class="dial-label" style="--x:82.174%;--y:34.997%" aria-hidden="true">300</span><span class="dial-tick" style="--x:92.632%;--y:55.613%;--a:97.500deg" aria-hidden="true"></span><span class="dial-label" style="--x:85.196%;--y:54.634%" aria-hidden="true">500</span><span class="dial-tick" style="--x:82.940%;--y:77.640%;--a:130.000deg" aria-hidden="true"></span><span class="dial-label" style="--x:77.195%;--y:72.819%" aria-hidden="true">1G</span>
+              <div class="dial-needle" aria-hidden="true"></div><div class="dial-hub" aria-hidden="true"></div>
+              <div class="dial-readout"><strong id="meter-speed">—</strong><span id="meter-unit">Mbps</span></div>
+              </div>
+            <span class="speed-phase" id="speed-phase">READY TO TEST</span>
+          </div>
+          <div class="speed-test-actions"><button class="button accent" type="button" id="native-start">▶ Full Test</button><button class="button" type="button" id="live-toggle">Pause</button><button class="button" type="button" id="native-cancel" hidden>Cancel</button></div>
+          <div class="test-progress" role="progressbar" aria-label="Speed Test progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="native-progress"></i></div>
+          <div class="speed-status" id="native-status" role="status" aria-live="polite">Inasubiri kipimo cha kwanza.</div>
+          <div class="test-clock" id="native-time">Hiki kifaa → ChopaNet</div>
+          <div class="speed-next" id="live-next">Auto test · 5s</div>
+          <div class="speed-latency"><span>Ping <b id="native-ping">—</b> ms</span><span>Jitter <b id="native-jitter">—</b> ms</span></div>
+          <div class="router-mini-heading"><b>Router availability</b><strong id="availability">—</strong></div>
+          <div class="stats router-mini">
+            <div><span><i class="tiny-dot green-dot"></i> Online</span><b id="health-online">—</b><span><i class="tiny-dot red-dot"></i> Offline</span><b id="health-offline">—</b></div>
+            <div><span><i class="tiny-dot amber-dot"></i> API errors</span><b id="errors">—</b><span><i class="tiny-dot blue-dot"></i> Registered</span><b id="health-total">—</b></div>
+          </div>
+          <div class="health-note"><span id="availability-caption">No data</span> · <span id="health-note">RouterOS API, si Internet uptime.</span></div>
+        </section>
+        <section class="panel topology" id="topology">
+          <div class="panel-heading"><div><h2>Network topology</h2><p>Logical network · muundo unaolengwa</p></div><span class="diagram-key"><i class="tiny-dot green-dot"></i> API online <i class="tiny-dot gray-dot"></i> Unverified</span></div>
+          <div class="diagram">
+            <div class="node internet-node"><div class="node-icon">◎</div><b>Upstream Internet</b><small>TTCL · 300 Mbps plan</small><span class="node-state" id="wan-probe-state">Awaiting probe</span></div>
+            <div class="connector" aria-hidden="true"></div>
+            <div class="node router-node" id="top-router"><div class="node-icon">▣</div><b id="top-router-name">MikroTik CCR2004</b><small id="top-router-detail">RouterOS API</small><span class="node-state" id="top-router-status">Awaiting data</span></div>
+            <div class="connector" aria-hidden="true"></div>
+            <div class="node switch-node"><div class="node-icon">▥</div><b>Core switch</b><small>Distribution</small><span class="node-state" id="switch-probe-state">Unverified</span></div>
+            <div class="connector" aria-hidden="true"></div>
+            <div class="branches">
+              <div class="node child-node"><div class="node-icon">◈</div><b>GPON OLT</b><small>8 ports planned</small><span class="node-state" id="olt-probe-state">SNMP required</span></div>
+              <div class="node child-node"><div class="node-icon">⌁</div><b>Access points</b><small>8 APs planned</small><span class="node-state" id="ap-probe-state">SNMP required</span></div>
+            </div>
+          </div>
+          <div class="topology-foot"><span>Physical links are illustrative. Device states are measured by the LAN agent.</span><a href="operations.html#monitor">Manage probes ↗</a></div>
+        </section>
+        <section class="panel alerts" id="alert-panel">
+          <div class="panel-heading"><div><h2>Incident & payment alerts</h2><p id="alert-subtitle">Awaiting notification feed</p></div><button class="icon-button" id="privacy" aria-pressed="false" title="Onyesha namba kamili">◉</button></div>
+          <div id="alerts" class="alert-list" aria-live="polite"><div class="empty">Inapakia alerts...</div></div>
+          <div class="alert-actions"><a href="dashboard.html#tx">View transactions ↗</a><span id="privacy-status">Phone numbers masked</span></div>
+        </section>
+      </div>
+      <div class="bottom">
+        <section class="panel traffic-panel" id="traffic-panel">
+          <div class="panel-heading"><div><h2>WAN traffic</h2><p>Measured interface throughput · Mbps</p></div><div class="legend"><span><i class="tiny-dot green-dot"></i> Download</span><span><i class="tiny-dot blue-dot"></i> Upload</span></div></div>
+          <div class="wan-readings"><div><small>↓ WAN USAGE</small><strong><span id="down">—</span> <small>Mbps</small></strong><span id="down-caption">Chagua WAN interface</span></div><div><small>↑ WAN USAGE</small><strong><span id="up">—</span> <small>Mbps</small></strong><span id="up-caption">Chagua WAN interface</span></div></div>
+          <div class="interface-row"><label for="wan-select">WAN interface</label><select id="wan-select"><option value="">Chagua uplink ya Internet</option></select></div>
+          <div class="chart-wrap"><canvas id="traffic" aria-label="Download and upload traffic history" role="img"></canvas><div class="chart-empty" id="chart-empty">Chagua interface ya WAN ili kuanza kuchukua vipimo.</div></div>
+          <div class="chart-note"><span id="chart-note">Traffic ya WAN si Speed Test.</span><span>Last 120 samples · this session</span></div>
+        </section>
+        <section class="panel devices-panel" id="devices-panel">
+          <div class="panel-heading"><div><h2>Router health</h2><p>CPU, memory & active sessions</p></div><a href="dashboard.html#status">Details ↗</a></div>
+          <div class="device-scroll"><table><thead><tr><th>DEVICE</th><th>STATUS</th><th>CPU</th><th>RAM</th><th>SESSIONS</th></tr></thead><tbody id="devices"><tr><td colspan="5" class="empty">Inasubiri taarifa za router</td></tr></tbody></table></div>
+          <div class="integration"><span>Internet quality <small id="probe-name"></small></span><b id="probe-live">Probe required</b></div><div class="integration quality-metrics"><span>Ping <b id="probe-ping">—</b></span><span>Jitter <b id="probe-jitter">—</b></span><span>Loss <b id="probe-loss">—</b></span></div><div class="integration"><span>Office Speed · monitoring agent <small id="office-speed-noc"></small></span><a id="speed-launch" href="operations.html#speed">Live speed ↗</a></div>
+        </section>
+      </div>
+      <footer><span><i class="tiny-dot green-dot"></i> ChopaNet Network Operations</span><span>Live router data · alerts · Tanzania (EAT)</span></footer>
+    </main>
+  </div>
+</div>
+<script src="js/noc.js?v=8" defer></script>
+<script src="js/native-speed.js?v=6" defer></script>
+</body></html>

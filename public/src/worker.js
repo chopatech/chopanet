@@ -1,3 +1,7 @@
+import { networkMap } from './network-map.js';
+import { managementSuite } from './suite.js';
+import { operations } from './operations.js';
+import { browserSpeed } from './browser-speed.js';
 // Chopanet — Cloudflare Worker API (D1 + Web Crypto). Static UI is served from /public by the assets binding.
 const J = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const E = (m, s = 400) => J({ error: m }, s);
@@ -63,7 +67,10 @@ const phoneTZ = (p) => { const d = String(p).replace(/\D/g, ''); return /^0[67]\
 async function ros(env, r, method, path, body) {
   const res = await fetch(`https://${r.host}:${r.port}/rest${path}`, {
     method, headers: { Authorization: 'Basic ' + btoa(`${r.username}:${await decrypt(env, r.password_enc)}`), 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(8000) });
+    body: body ? JSON.stringify(body) : undefined, redirect: 'manual', signal: AbortSignal.timeout(8000) });
+  // Manual mode works on older Workers and prevents forwarding router credentials.
+  if (res.status >= 300 && res.status < 400)
+    throw new Error(`Router returned HTTP ${res.status} redirect. Check HTTPS hostname, port and REST endpoint; redirects are not followed.`);
   const raw = await res.text();
   if (!res.ok) {
     // Preserve RouterOS's diagnostic body so the dashboard can show the real
@@ -71,8 +78,16 @@ async function ros(env, r, method, path, body) {
     const detail = String(raw || res.statusText || 'No response body').replace(/\s+/g, ' ').slice(0, 500);
     throw new Error(`Router answered ${res.status} (${method} ${path}): ${detail}`);
   }
-  if (!raw) return null;
-  try { return JSON.parse(raw); } catch { return raw; }
+  if (!raw && method !== 'GET') return null;
+  let data;
+  try { data=JSON.parse(raw); } catch {
+    if(method==='GET')throw new Error('Router did not return REST JSON. Check the HTTPS host, port and authentication.');
+    if(!raw)return null;
+    throw new Error('Router returned non-JSON response; verify HTTPS REST endpoint.');
+  }
+  if(method==='GET'&&path.split('?')[0]==='/system/resource'&&(!data||typeof data!=='object'||Array.isArray(data)||!('board-name' in data||'version' in data||'uptime' in data||'cpu-load' in data)))
+    throw new Error('Router returned unexpected resource data. Check RouterOS REST endpoint and permissions.');
+  return data;
 }
 const uptime = (m) => `${Math.floor(m / 60)}h${m % 60 ? (m % 60) + 'm' : ''}`;
 
@@ -93,8 +108,7 @@ async function push(env, v) {
   try {
     const existing = await ros(env, r, 'GET', `/ip/hotspot/user?name=${encodeURIComponent(v.code)}`);
     const routerUserNow = Array.isArray(existing) ? existing[0] : null;
-    let limit = Number(p.duration_minutes) * 60;
-    if (v.activated_at && v.expires_at) limit = rosSeconds(routerUserNow?.uptime) + Math.max(1, Math.floor((Number(v.expires_at) - Date.now()) / 1000));
+    const limit = Number(v.duration_seconds || (Number(p.duration_minutes) * 60));
     const body = { name: v.code, profile: p.profile, 'limit-uptime': rosDuration(limit), comment: 'chopatech:' + v.id, disabled: v.suspended ? 'true' : 'false' };
     // Six-digit new tokens and existing four-digit numeric tokens use an empty password. Preserve credentials on legacy eight-character vouchers.
     if (/^\d{4}$/.test(v.code) || /^\d{6}$/.test(v.code)) body.password = '';
@@ -148,7 +162,7 @@ async function reconcile(env, p) { // catch-up when a webhook was missed: ask In
   try {
     const c = await ipCall(env, 'GET', `/v1/collections/${encodeURIComponent(p.provider_ref)}`);
     if (c.status === 'successful') return await confirm(env, p.reference, c.amount ?? c.gross_amount);
-    if (c.status === 'failed' || c.status === 'cancelled') { await run(env, `UPDATE payments SET status='failed' WHERE id=? AND status='pending'`, p.id); return await first(env, 'SELECT * FROM payments WHERE id=?', p.id); }
+    if (c.status === 'failed' || c.status === 'cancelled') { const failedChange=await run(env, `UPDATE payments SET status='failed' WHERE id=? AND status='pending'`, p.id); if(failedChange.meta.changes)await ops.paymentFailure(env,p.id); return await first(env, 'SELECT * FROM payments WHERE id=?', p.id); }
   } catch (e) { console.error('reconcile', e.message); }
   return p;
 }
@@ -168,7 +182,8 @@ async function register({ env, body: b }) {
 async function login({ env, body: b }) {
   const id = str(b?.username, 1, 120)?.toLowerCase();
   if (!id || typeof b.password !== 'string') return E('Invalid request');
-  const u = await first(env, 'SELECT * FROM users WHERE email=?', id);
+  let u = await first(env, 'SELECT * FROM users WHERE email=?', id);
+  if(!u&&!id.includes('@'))u=await first(env,'SELECT u.* FROM users u JOIN suite_profiles p ON p.user_id=u.id WHERE p.username=?',id);
   if (!u || !u.active) return E('Invalid credentials', 401);
   if (u.locked_until && u.locked_until > Date.now()) return E('Account locked for a few minutes. Try again later.', 429);
   if (!(await checkPw(b.password, u.password_hash))) {
@@ -227,7 +242,7 @@ const safeR = (r) => ({ id: r.id, name: r.name, host: r.host, port: r.port, user
 const listRouters = async ({ env, user }) => J((await all(env, 'SELECT * FROM routers WHERE org_id=?', user.org)).map(safeR));
 async function addRouter({ env, user, body: b }) {
   const name = str(b?.name, 1, 60), host = str(b?.host, 3, 255), un = str(b?.username, 1, 60), port = num(b?.port ?? 443);
-  if (!name || !host || !un || !(port > 0 && port < 65536) || typeof b.password !== 'string') return E('Fill in name, host, username and password');
+  if (!name || !host || !/^[A-Za-z0-9.-]+$/.test(host) || !un || !(port > 0 && port < 65536) || typeof b.password !== 'string') return E('Fill in name, host, username and password');
   let enc; try { enc = await encrypt(env, b.password); } catch (e) { console.error(e); return E('Server setup incomplete: the ENC_KEY secret is missing or not 64 hex characters. Run: openssl rand -hex 32 , then: wrangler secret put ENC_KEY , then wrangler deploy.', 500); }
   const r = await run(env, 'INSERT INTO routers(org_id,name,host,port,username,password_enc) VALUES(?,?,?,?,?,?)', user.org, name, host, port, un, enc);
   return J(safeR(await first(env, 'SELECT * FROM routers WHERE id=?', r.meta.last_row_id)), 201);
@@ -250,17 +265,18 @@ async function savePk({ env, user, body: b, params, update=false }) {
 async function addPk(ctx) { return savePk(ctx); }
 async function editPk(ctx) { return savePk({...ctx,update:true}); }
 async function delPk({ env, user, params }) { const r = await run(env, 'UPDATE packages SET active=0 WHERE id=? AND org_id=?', +params[0], user.org); return r.meta.changes ? J({ ok: true }) : E('Not found', 404); }
-const listV = async ({ env, user }) => J(await all(env, `SELECT v.*,p.name package,p.price package_price,p.duration_minutes,p.data_mb FROM vouchers v JOIN packages p ON p.id=v.package_id WHERE v.org_id=? ORDER BY v.id DESC LIMIT 300`, user.org));
+const listV = async ({ env, user }) => J(await all(env, `SELECT v.*,p.name package,p.price package_price,p.duration_minutes,p.data_mb, pay.phone, pay.amount payment_amount, pay.status payment_status, CASE WHEN pay.id IS NOT NULL THEN 'ONLINE' WHEN vs.id IS NOT NULL THEN 'CASH' ELSE 'VOUCHER' END payment_method, COALESCE(pay.paid_at,vs.sold_at) paid_at FROM vouchers v JOIN packages p ON p.id=v.package_id LEFT JOIN payments pay ON pay.id=v.payment_id LEFT JOIN voucher_sales vs ON vs.voucher_id=v.id WHERE v.org_id=? AND v.deleted_at IS NULL ORDER BY v.id DESC LIMIT 10000`, user.org));
 async function genV({ env, user, body: b }) {
   const count = num(b?.count), pid = num(b?.package_id), rid = b?.router_id == null ? null : num(b.router_id);
   if (!(count >= 1 && count <= 100) || !pid) return E('Pick a package and a count between 1 and 100');
   if (!(await first(env, 'SELECT 1 FROM packages WHERE id=? AND org_id=? AND active=1', pid, user.org))) return E('Package not found', 404);
   if (rid && !(await first(env, 'SELECT 1 FROM routers WHERE id=? AND org_id=?', rid, user.org))) return E('Router not found', 404);
   const out = [];
-  const pkg = await first(env, 'SELECT price FROM packages WHERE id=? AND org_id=?', pid, user.org);
+  const isBonus = b?.source === 'bonus';
   for (let i = 0; i < count; i++) {
-    const isNonSaleVoucher = b?.source === 'batch_print' || b?.source === 'bonus';
-    const v = await newVoucher(env, user.org, pid, rid, null, isNonSaleVoucher ? 0 : 1);
+    // Bonus vouchers are free: mark them separately and disable cash-sale recording.
+    const v = await newVoucher(env, user.org, pid, rid, null, isBonus ? 0 : 1);
+    if (isBonus) await run(env, 'UPDATE vouchers SET is_bonus=1 WHERE id=? AND org_id=?', v.id, user.org);
     await push(env, v);
     out.push(await first(env, 'SELECT * FROM vouchers WHERE id=?', v.id));
   }
@@ -303,43 +319,41 @@ async function hotspotLogin({ env, url }) {
   if (!routerId || !voucherCode) return E('Missing router or voucher', 400);
   let v = await first(env, `SELECT v.*,p.price,p.duration_minutes FROM vouchers v JOIN packages p ON p.id=v.package_id WHERE v.router_id=? AND v.code=?`, routerId, voucherCode);
   if (!v) return E('Voucher not found for this router', 404);
-  if (v.suspended || v.status === 'revoked' || v.status === 'expired') {
+  if (v.suspended || v.status === 'revoked') {
     try { await disconnectVoucher(env, v, true); } catch (e) { console.error('blocked voucher disconnect failed', e.message); }
-    return E('Voucher is suspended, expired or revoked', 403);
+    return E('Voucher is suspended or revoked', 403);
   }
   const now = Date.now();
-  if (v.expires_at && Number(v.expires_at) <= now) {
-    await run(env, `UPDATE vouchers SET status='expired' WHERE id=?`, v.id);
-    try { await disconnectVoucher(env, v, true); } catch (e) { console.error('expired voucher disconnect failed', e.message); }
-    return E('Voucher has expired', 403);
+  const totalSeconds = Math.max(1, Number(v.duration_seconds) || Number(v.duration_minutes) * 60);
+  const r = await first(env, 'SELECT * FROM routers WHERE id=?', routerId);
+  if (!r) return E('Router not found', 404);
+  let u;
+  try { u = await routerUser(env, r, voucherCode); }
+  catch (e) { console.error('voucher recovery lookup failed', voucherCode, e.message); return E('Network temporarily unavailable. Please try again.', 503); }
+  if (!u) return E('Voucher is missing on the router. Please contact the hotspot operator.', 503);
+  const consumedSeconds = rosSeconds(u.uptime);
+  const remaining = Math.max(0, totalSeconds - consumedSeconds);
+  if (remaining <= 0) {
+    await run(env, `UPDATE vouchers SET status='expired' WHERE id=? AND status<>'revoked'`, v.id);
+    try { await disconnectVoucher(env, v, true); } catch (e) { console.error('consumed voucher disconnect failed', e.message); }
+    return E('Voucher time has been fully used', 403);
   }
   if (!v.activated_at) {
-    const expires = now + Number(v.duration_minutes) * 60000;
-    await run(env, `UPDATE vouchers SET activated_at=?,expires_at=?,status='active' WHERE id=? AND activated_at IS NULL`, now, expires, v.id);
-    v = await first(env, `SELECT v.*,p.price,p.duration_minutes FROM vouchers v JOIN packages p ON p.id=v.package_id WHERE v.id=?`, v.id);
+    const expires = now + remaining * 1000;
+    await run(env, `UPDATE vouchers SET activated_at=?,expires_at=?,duration_seconds=?,status='active' WHERE id=? AND activated_at IS NULL`, now, expires, totalSeconds, v.id);
+  } else {
+    // Keep the expiry timestamp as an estimated display value only. Actual
+    // expiry is enforced by cumulative RouterOS uptime, not wall-clock time.
+    await run(env, `UPDATE vouchers SET expires_at=?,duration_seconds=?,status='active' WHERE id=? AND status<>'revoked'`, now + remaining * 1000, totalSeconds, v.id);
   }
-  // This endpoint is called by MikroTik's on-login event only after it accepts
-  // the hotspot credentials. Record eligible cash vouchers once, on first
-  // successful login. Never record during generation, push, or batch printing.
-  // Online-payment vouchers have payment_id; batch-print vouchers have cash_recordable=0.
+  await run(env, `UPDATE vouchers SET last_login_at=? WHERE id=?`, now, v.id);
   if (v.payment_id == null && Number(v.cash_recordable) === 1 && Number(v.price) > 0) {
     await run(env, `INSERT OR IGNORE INTO voucher_sales(org_id,voucher_id,package_id,amount,method,reference,sold_by) VALUES(?,?,?,?,'cash',?,NULL)`, v.org_id, v.id, v.package_id, v.price, 'CASH-' + v.id);
   }
-  const remaining = Math.max(0, Math.floor((Number(v.expires_at) - now) / 1000));
-  if (remaining <= 0) {
-    await run(env, `UPDATE vouchers SET status='expired' WHERE id=?`, v.id);
-    try { await disconnectVoucher(env, v, true); } catch {}
-    return E('Voucher has expired', 403);
-  }
-  // RouterOS uptime is cumulative. Set the ceiling to current accumulated uptime +
-  // wall-clock time remaining, so Wi-Fi-off time is still deducted from the package.
   try {
-    const r = await first(env, 'SELECT * FROM routers WHERE id=?', routerId);
-    const u = r && await routerUser(env, r, voucherCode);
-    if (u) await ros(env, r, 'PATCH', `/ip/hotspot/user/${encodeURIComponent(u['.id'])}`, { 'limit-uptime': rosDuration(rosSeconds(u.uptime) + remaining), disabled: 'false' });
-  } catch (e) { console.error('voucher timer sync failed', voucherCode, e.message); }
-  await run(env, `UPDATE vouchers SET status='active' WHERE id=? AND status IN ('unused','used')`, v.id);
-  return J({ ok: true, recorded: v.payment_id == null && v.cash_recordable !== 0 && v.price > 0, expires_at: Number(v.expires_at) });
+    await ros(env, r, 'PATCH', `/ip/hotspot/user/${encodeURIComponent(u['.id'])}`, { 'limit-uptime': rosDuration(totalSeconds), disabled: 'false' });
+  } catch (e) { console.error('voucher timer sync failed', voucherCode, e.message); return E('Could not restore voucher on router. Please try again.', 502); }
+  return J({ ok: true, recovered: Boolean(v.activated_at), remaining_seconds: remaining, recorded: v.payment_id == null && Number(v.cash_recordable) === 1 && Number(v.price) > 0, expires_at: now + remaining * 1000 });
 }
 
 async function retryPush({ env, user, params }) {
@@ -353,11 +367,36 @@ async function retryPush({ env, user, params }) {
 }
 
 async function expireVouchers(env) {
-  const due = await all(env, `SELECT * FROM vouchers WHERE expires_at IS NOT NULL AND expires_at<=? AND status NOT IN ('expired','revoked')`, Date.now());
-  for (const v of due) {
-    try { await disconnectVoucher(env, v, true); }
-    catch (e) { console.error('expiry enforcement failed', v.code, e.message); continue; }
-    await run(env, `UPDATE vouchers SET status='expired' WHERE id=? AND status<>'revoked'`, v.id);
+  // Enforce voucher validity using RouterOS cumulative user uptime. A phone
+  // shutdown, power cut, or router outage therefore does not consume time.
+  // When a router comes back online this task also re-enables vouchers that
+  // were incorrectly expired by the older wall-clock implementation.
+  const routers = await all(env, 'SELECT * FROM routers');
+  for (const r of routers) {
+    const vouchers = await all(env, `SELECT v.*,COALESCE(v.duration_seconds,p.duration_minutes*60) total_seconds
+      FROM vouchers v JOIN packages p ON p.id=v.package_id
+      WHERE v.router_id=? AND v.activated_at IS NOT NULL AND v.status<>'revoked'`, r.id);
+    if (!vouchers.length) continue;
+    try {
+      const users = await ros(env, r, 'GET', '/ip/hotspot/user');
+      const byName = new Map((Array.isArray(users) ? users : []).map(u => [u.name, u]));
+      for (const v of vouchers) {
+        const u = byName.get(v.code);
+        if (!u) continue; // Do not destroy recoverable vouchers if router config is temporarily incomplete.
+        const used = rosSeconds(u.uptime), total = Math.max(1, Number(v.total_seconds));
+        if (used >= total) {
+          if (v.status !== 'expired' || u.disabled !== 'true') {
+            try { await ros(env, r, 'PATCH', `/ip/hotspot/user/${encodeURIComponent(u['.id'])}`, { disabled: 'true', 'limit-uptime': rosDuration(total) }); } catch {}
+          }
+          await run(env, `UPDATE vouchers SET status='expired',duration_seconds=? WHERE id=? AND status<>'revoked'`, total, v.id);
+        } else {
+          // Restore sessions with remaining time after a router restart/outage.
+          try { await ros(env, r, 'PATCH', `/ip/hotspot/user/${encodeURIComponent(u['.id'])}`, { disabled: v.suspended ? 'true' : 'false', 'limit-uptime': rosDuration(total) }); }
+          catch (e) { console.error('voucher auto-recovery failed', v.code, e.message); continue; }
+          await run(env, `UPDATE vouchers SET status=?,duration_seconds=?,expires_at=? WHERE id=? AND status<>'revoked'`, used > 0 ? 'active' : 'unused', total, Date.now() + (total - used) * 1000, v.id);
+        }
+      }
+    } catch (e) { console.error('router voucher recovery check failed', r.id, e.message); }
   }
 }
 
@@ -366,7 +405,7 @@ async function sellV({ env, user, params }) {
   const v = await first(env, `SELECT v.*,p.price,p.name package FROM vouchers v JOIN packages p ON p.id=v.package_id WHERE v.id=? AND v.org_id=?`, id, user.org);
   if (!v) return E('Voucher not found', 404);
   if (v.status === 'revoked' || v.status === 'expired') return E('This voucher cannot be sold');
-  if (v.cash_recordable === 0) return E('Batch-print vouchers are excluded from Cash Sales', 409);
+  if (Number(v.cash_recordable) !== 1) return E('This voucher is not enabled for cash-sale recording', 409);
   if (!v.activated_at) return E('Voucher haijaunganishwa na mteja bado; mauzo yatarekodiwa baada ya login.', 409);
   const existing = await first(env, 'SELECT * FROM voucher_sales WHERE voucher_id=?', id);
   if (existing) return E('This voucher has already been recorded as sold', 409);
@@ -400,13 +439,23 @@ async function setVoucherSuspended({ env, user, params }, suspended) {
 async function suspendV(c) { return setVoucherSuspended(c, true); }
 async function resumeV(c) { return setVoucherSuspended(c, false); }
 async function revokeV({ env, user, params }) {
-  const v = await first(env, 'SELECT * FROM vouchers WHERE id=? AND org_id=?', +params[0], user.org); if (!v) return E('Not found', 404);
-  if (v.router_id && v.pushed) {
-    try { const r = await first(env, 'SELECT * FROM routers WHERE id=?', v.router_id);
-      for (const u of await ros(env, r, 'GET', `/ip/hotspot/user?name=${v.code}`)) await ros(env, r, 'DELETE', `/ip/hotspot/user/${u['.id']}`);
-    } catch (e) { return E('Router unreachable: ' + e.message, 502); }
+  const v = await first(env, 'SELECT * FROM vouchers WHERE id=? AND org_id=? AND deleted_at IS NULL', +params[0], user.org);
+  if (!v) return E('User not found', 404);
+  // Remove the hotspot account and any live session first. Keep payment/sales
+  // history in D1 for accurate financial reports; hide the deleted user record.
+  if (v.router_id) {
+    const r = await first(env, 'SELECT * FROM routers WHERE id=? AND org_id=?', v.router_id, user.org);
+    if (r) {
+      try {
+        const active = await ros(env, r, 'GET', `/ip/hotspot/active?user=${encodeURIComponent(v.code)}`);
+        if (Array.isArray(active)) for (const a of active) await ros(env, r, 'DELETE', `/ip/hotspot/active/${encodeURIComponent(a['.id'])}`);
+        const users = await ros(env, r, 'GET', `/ip/hotspot/user?name=${encodeURIComponent(v.code)}`);
+        if (Array.isArray(users)) for (const u of users) await ros(env, r, 'DELETE', `/ip/hotspot/user/${encodeURIComponent(u['.id'])}`);
+      } catch (e) { return E('Could not delete user from MikroTik: ' + e.message, 502); }
+    }
   }
-  await run(env, `UPDATE vouchers SET status='revoked' WHERE id=?`, v.id); return J({ ok: true });
+  await run(env, `UPDATE vouchers SET status='revoked',suspended=1,deleted_at=? WHERE id=? AND org_id=?`, Date.now(), v.id, user.org);
+  return J({ ok: true, deleted: true, history_preserved: true });
 }
 const listPay = async ({ env, user }) => {
   return J(await all(env, `
@@ -424,7 +473,8 @@ const listPay = async ({ env, user }) => {
 async function portalPk({ env, params }) {
   const r = await first(env, 'SELECT org_id,name FROM routers WHERE id=?', +params[0]); if (!r) return E('Unknown hotspot', 404);
   const st = await getSet(env, r.org_id), org = await first(env, 'SELECT name FROM orgs WHERE id=?', r.org_id);
-  return J({ hotspot: r.name, brand: st.brand || org.name, welcome: st.welcome || '', color: st.color || '', pay_number: st.pay_number || '', pay_name: st.pay_name || '', pay_note: st.pay_note || '', packages: await all(env, 'SELECT id,name,price,duration_minutes,data_mb FROM packages WHERE org_id=? AND active=1', r.org_id) });
+  const site=await first(env,'SELECT brand FROM suite_site_brand WHERE router_id=? AND org_id=?',+params[0],r.org_id);
+  return J({ hotspot:r.name, brand:site?.brand || st.brand || org.name,welcome:st.welcome||'',headline:st.headline||'',color:st.color||'',secondary:st.secondary||'',background:st.background||'',template:st.template||'classic',font:st.font||'system',logo:st.logo||'',gateway_enabled:st.gateway_enabled!==false,manual_info:st.manual_info===true,pay_number:st.manual_info===true?st.pay_number||'':'',pay_name:st.manual_info===true?st.pay_name||'':'',pay_note:st.manual_info===true?st.pay_note||'':'',packages: await all(env, 'SELECT id,name,price,duration_minutes,data_mb FROM packages WHERE org_id=? AND active=1', r.org_id) });
 }
 const usesMock = (env) => env.PAYMENTS_PROVIDER === 'mock'; // anything else = live (fail-safe: a typo can never open free vouchers)
 async function checkout({ env, body: b }) {
@@ -432,6 +482,7 @@ async function checkout({ env, body: b }) {
   const r = await first(env, 'SELECT * FROM routers WHERE id=?', num(b?.router_id));
   const pkg = r && await first(env, 'SELECT * FROM packages WHERE id=? AND org_id=? AND active=1', num(b?.package_id), r.org_id); // price from DB, never client
   if (!pkg) return E('Kifurushi hakipatikani', 404);
+  if(pkg.price>0&&(await getSet(env,r.org_id)).gateway_enabled===false)return E('Malipo ya mtandaoni yamezimwa. Tumia vocha au wasiliana na ofisi.',409);
   // InfinityPay requires at least TZS 1,000 for Tigo/Mixx prefixes 065, 067, 071 and 077.
   const national = phone.slice(3);
   if (/^(65|67|71|77)/.test(national) && pkg.price < 1000)
@@ -451,7 +502,7 @@ async function checkout({ env, body: b }) {
     return J({ reference: ref, amount: pkg.price }, 202);
   } catch (e) {
     console.error('checkout push failed', { message: e.message, code: e.providerCode || 'UNKNOWN', status: e.httpStatus || 0 });
-    await run(env, `UPDATE payments SET status='failed' WHERE id=?`, ins.meta.last_row_id);
+    const failedChange=await run(env, `UPDATE payments SET status='failed' WHERE id=? AND status='pending'`, ins.meta.last_row_id); if(failedChange.meta.changes)await ops.paymentFailure(env,ins.meta.last_row_id);
     const safeMessage = e.providerCode === 'AMOUNT_BELOW_OPERATOR_MINIMUM'
       ? 'Kiasi hiki ni kidogo kwa mtandao wako wa simu. Chagua kifurushi cha bei ya juu.'
       : e.providerCode === 'insufficient_scope' || e.httpStatus === 403
@@ -480,7 +531,7 @@ async function processWebhookEvent(env, e, ref, event) {
   if (/^collection\.success(ful)?$/.test(event)) {
     await confirm(env, ref, e.amount ?? e.gross_amount);
   } else if (/^collection\.failed$/.test(event)) {
-    await run(env, `UPDATE payments SET status='failed' WHERE reference=? AND status='pending'`, ref);
+    const changed=await run(env, `UPDATE payments SET status='failed' WHERE reference=? AND status='pending'`, ref); if(changed.meta.changes){const failed=await first(env,'SELECT id FROM payments WHERE reference=?',ref);if(failed)await ops.paymentFailure(env,failed.id);}
   } else if (event === 'collection.reversed') {
     console.error('PAYMENT REVERSED', ref);
     await run(env, `UPDATE payments SET status='reversed' WHERE reference=? AND status='paid'`, ref);
@@ -512,14 +563,46 @@ async function activeR({ env, user, params }) {
   catch (e) { return E('Router unreachable: ' + e.message, 502); }
 }
 
+
+// Read-only NOC snapshot. RouterOS counters are cumulative; the browser calculates
+// short-interval Mbps from counter deltas. Unsupported endpoints are reported per router.
+async function nocSummary({ env, user }) {
+  const rows = await all(env, 'SELECT * FROM routers WHERE org_id=? ORDER BY id', user.org);
+  const devices = await Promise.all(rows.map(async (r) => {
+    const item = { id:r.id, name:r.name, host:r.host, status:'unknown', hotspot:[], pppoe:[], resources:null, interfaces:[], errors:[] };
+    try {
+      const [hot, ppp, resources, interfaces] = await Promise.all([
+        ros(env,r,'GET','/ip/hotspot/active').catch(e=>{item.errors.push('Hotspot: '+e.message);return []}),
+        ros(env,r,'GET','/ppp/active').catch(e=>{item.errors.push('PPPoE: '+e.message);return []}),
+        ros(env,r,'GET','/system/resource').catch(e=>{item.errors.push('Resources: '+e.message);return null}),
+        ros(env,r,'GET','/interface').catch(e=>{item.errors.push('Interfaces: '+e.message);return []})
+      ]);
+      item.hotspot = (Array.isArray(hot)?hot:[]).map(x=>({user:x.user||x.name||'',address:x.address||'',uptime:x.uptime||''}));
+      item.pppoe = (Array.isArray(ppp)?ppp:[]).map(x=>({user:x.name||x.user||'',address:x.address||'',uptime:x.uptime||''}));
+      item.resources = resources ? { board:resources['board-name']||'', version:resources.version||'', uptime:resources.uptime||'', cpuLoad:Number(resources['cpu-load']||0), freeMemory:Number(resources['free-memory']||0), totalMemory:Number(resources['total-memory']||0) } : null;
+      item.interfaces = (Array.isArray(interfaces)?interfaces:[]).map(x=>({name:x.name||'',running:x.running===true||x.running==='true',rx:x['rx-byte']!=null && x['rx-byte']!=='' && Number.isFinite(Number(x['rx-byte'])) ? Number(x['rx-byte']) : null,tx:x['tx-byte']!=null && x['tx-byte']!=='' && Number.isFinite(Number(x['tx-byte'])) ? Number(x['tx-byte']) : null}));
+      item.status = resources ? 'online' : 'offline';
+      await run(env, "UPDATE routers SET status=?,last_seen=CASE WHEN ?='online' THEN datetime('now') ELSE last_seen END WHERE id=?", item.status,item.status,r.id);
+    } catch(e) { item.status='offline'; item.errors.push(e.message); }
+    return item;
+  }));
+  const hotspot = devices.reduce((n,d)=>n+d.hotspot.length,0);
+  const pppoe = devices.reduce((n,d)=>n+d.pppoe.length,0);
+  return J({ generatedAt:new Date().toISOString(), activeUsers:hotspot+pppoe, hotspotUsers:hotspot, pppoeUsers:pppoe, onlineRouters:devices.filter(d=>d.status==='online').length, totalRouters:devices.length, devices });
+}
+
 // ---------- settings, profile, notifications, sync, reports ----------
-const SET = { brand: [1, 40], welcome: [0, 200], pay_number: [0, 20], pay_name: [0, 60], pay_note: [0, 300] };
+const SET = { headline: [0,80], brand: [1, 40], welcome: [0, 200], pay_number: [0, 20], pay_name: [0, 60], pay_note: [0, 300] };
 async function getSet(env, org) { const r = await first(env, 'SELECT json FROM settings WHERE org_id=?', org); try { return r ? JSON.parse(r.json) : {}; } catch { return {}; } }
 async function settingsGet({ env, user }) { const o = await first(env, 'SELECT name FROM orgs WHERE id=?', user.org); return J({ business: o.name, ...(await getSet(env, user.org)) }); }
 async function settingsPut({ env, user, body: b }) {
   const next = await getSet(env, user.org);
   for (const [k, [mn, mx]] of Object.entries(SET)) { if (b?.[k] === undefined) continue; const v = String(b[k]).trim(); if (v.length < mn || v.length > mx) return E(`Invalid ${k.replace('_', ' ')}`); next[k] = v; }
   if (b?.color !== undefined) { if (!/^#[0-9a-fA-F]{6}$/.test(b.color)) return E('Invalid colour'); next.color = b.color; }
+  for (const k of ['secondary','background']) { if(b?.[k]!==undefined){if(!/^#[0-9a-fA-F]{6}$/.test(b[k]))return E('Invalid colour');next[k]=b[k];} }
+  for(const [k,values] of Object.entries({template:['classic','tiles'],font:['system','rounded','serif']})){if(b?.[k]!==undefined){if(!values.includes(b[k]))return E('Invalid '+k);next[k]=b[k];}}
+  if(b?.logo!==undefined){if(typeof b.logo!=='string'||b.logo.length>140000||(b.logo&&!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(b.logo)))return E('Use a PNG, JPEG or WebP logo under 100 KB');next.logo=b.logo;}
+  for(const k of ['gateway_enabled','manual_info']){if(b?.[k]!==undefined){if(typeof b[k]!=='boolean')return E('Invalid option');next[k]=b[k];}}
   if (b?.business !== undefined) { const n = str(b.business, 1, 120); if (!n) return E('Invalid business name'); await run(env, 'UPDATE orgs SET name=? WHERE id=?', n, user.org); }
   await run(env, 'INSERT INTO settings(org_id,json) VALUES(?,?) ON CONFLICT(org_id) DO UPDATE SET json=excluded.json', user.org, JSON.stringify(next));
   return J({ ok: true });
@@ -536,6 +619,8 @@ async function notifs({ env, user: { org } }) {
   const out = [], n = async (sql) => (await first(env, sql, org)).n;
   const pend = await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='pending' AND created_at<datetime('now','-10 minutes')`);
   if (pend) out.push({ type: 'warn', text: `${pend} payment(s) pending for over 10 minutes`, go: 'tx' });
+  const failed = await all(env, `SELECT phone,amount,reference,created_at FROM payments WHERE org_id=? AND status='failed' AND created_at>=datetime('now','-24 hours') ORDER BY created_at DESC LIMIT 8`, org);
+  for (const p of failed) out.push({ type:'bad', text:`Malipo yameshindwa · ${p.phone} · TSh ${Number(p.amount).toLocaleString('en-US')} · ${p.reference}`, go:'tx' });
   for (const r of await all(env, `SELECT name FROM routers WHERE org_id=? AND status='offline'`, org)) out.push({ type: 'bad', text: `Router ${r.name} is offline`, go: 'status' });
   const np = await n(`SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND COALESCE(is_bonus,0)=0 AND router_id IS NOT NULL AND pushed=0 AND status='unused'`);
   if (np) out.push({ type: 'bad', text: `${np} voucher(s) were not delivered to the router`, go: 'vouchers' });
@@ -550,8 +635,8 @@ async function syncV({ env, user }) { // pull real usage from the routers into v
     try {
       const users = new Map((await ros(env, r, 'GET', '/ip/hotspot/user')).map(u => [u.name, u])), act = new Set((await ros(env, r, 'GET', '/ip/hotspot/active')).map(a => a.user));
       for (const v of vs) { const u = users.get(v.code); let st;
-        if (v.expires_at && Number(v.expires_at) <= Date.now()) st = 'expired';
-        else if (!u) st = v.activated_at ? 'expired' : 'expired';
+        if (!u) st = v.activated_at ? 'used' : 'unused';
+        else if (v.activated_at && rosSeconds(u.uptime) >= Number(v.duration_seconds || 0) && Number(v.duration_seconds || 0) > 0) st = 'expired';
         else if (act.has(v.code)) st = 'active';
         else if (v.activated_at || (u.uptime && u.uptime !== '0s')) st = 'used';
         else st = 'unused';
@@ -562,27 +647,50 @@ async function syncV({ env, user }) { // pull real usage from the routers into v
   return J({ updated, routersFailed: failed });
 }
 async function reports({ env, user: { org }, url }) {
-  const days = Math.min(Math.max(+url.searchParams.get('days') || 14, 1), 365), from = `-${days - 1} days`;
-  const a = await first(env, `SELECT COALESCE(SUM(amount),0) revenue,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')>=date('now','+3 hours',?)`, org, from); const b = await first(env, `SELECT COALESCE(SUM(amount),0) revenue,COUNT(*) sales FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')>=date('now','+3 hours',?)`, org, from); const tot = { revenue: a.revenue + b.revenue, sales: a.sales + b.sales }; 
-  return J({ days, ...tot,
-    byDay: await all(env, `SELECT day,SUM(total) total,SUM(sales) sales FROM (SELECT date(paid_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY day UNION ALL SELECT date(sold_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM voucher_sales WHERE org_id=? AND date(sold_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY day) GROUP BY day ORDER BY day`, org, from, org, from),
+  const days = Math.min(Math.max(+url.searchParams.get('days') || 14, 1), 365);
+  const valid = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && !Number.isNaN(Date.parse(v + 'T00:00:00Z'));
+  const localToday = new Date(Date.now() + 3 * 60 * 60 * 1000);
+  const iso = d => d.toISOString().slice(0, 10);
+  const endDate = valid(url.searchParams.get('to')) ? url.searchParams.get('to') : iso(localToday);
+  const defaultStart = new Date(localToday); defaultStart.setUTCDate(defaultStart.getUTCDate() - days + 1);
+  const startDate = valid(url.searchParams.get('from')) ? url.searchParams.get('from') : iso(defaultStart);
+  if (startDate > endDate) return J({ error: 'Invalid date range' }, 400);
+  const routerId = Number(url.searchParams.get('router_id')) || null;
+  const a = await first(env, `SELECT COALESCE(SUM(amount),0) revenue,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR router_id=?)`, org, startDate, endDate, routerId, routerId);
+  const b = await first(env, `SELECT COALESCE(SUM(vs.amount),0) revenue,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?)`, org, startDate, endDate, routerId, routerId);
+  return J({ days, from: startDate, to: endDate, ...{ revenue: a.revenue + b.revenue, sales: a.sales + b.sales },
+    byMethod: {
+      cash: await first(env, `SELECT COALESCE(SUM(vs.amount),0) total,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?)`, org, startDate, endDate, routerId, routerId),
+      gateway: await first(env, `SELECT COALESCE(SUM(amount),0) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR router_id=?)`, org, startDate, endDate, routerId, routerId)
+    },
+    byDay: await all(env, `SELECT day,SUM(total) total,SUM(sales) sales FROM (
+      SELECT date(paid_at,'+3 hours') day,SUM(amount) total,COUNT(*) sales FROM payments WHERE org_id=? AND status='paid' AND amount>0 AND date(paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR router_id=?) GROUP BY day
+      UNION ALL SELECT date(vs.sold_at,'+3 hours') day,SUM(vs.amount) total,COUNT(*) sales FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?) GROUP BY day
+    ) GROUP BY day ORDER BY day`, org, startDate, endDate, routerId, routerId, org, startDate, endDate, routerId, routerId),
     byPlan: await all(env, `SELECT name,SUM(sales) sales,SUM(total) total FROM (
-      SELECT k.id,k.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN packages k ON k.id=p.package_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND date(p.paid_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY k.id
-      UNION ALL
-      SELECT k.id,k.name,COUNT(*) sales,SUM(vs.amount) total FROM voucher_sales vs JOIN packages k ON k.id=vs.package_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY k.id
-    ) GROUP BY id ORDER BY total DESC LIMIT 5`, org, from, org, from),
+      SELECT k.id,k.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN packages k ON k.id=p.package_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND date(p.paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR p.router_id=?) GROUP BY k.id
+      UNION ALL SELECT k.id,k.name,COUNT(*) sales,SUM(vs.amount) total FROM voucher_sales vs JOIN packages k ON k.id=vs.package_id JOIN vouchers v ON v.id=vs.voucher_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?) GROUP BY k.id
+    ) GROUP BY id ORDER BY total DESC LIMIT 5`, org, startDate, endDate, routerId, routerId, org, startDate, endDate, routerId, routerId),
     byRouter: await all(env, `SELECT name,SUM(sales) sales,SUM(total) total FROM (
-      SELECT r.id,r.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN routers r ON r.id=p.router_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND date(p.paid_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY r.id
-      UNION ALL
-      SELECT r.id,r.name,COUNT(*) sales,SUM(vs.amount) total FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id JOIN routers r ON r.id=v.router_id WHERE vs.org_id=? AND date(vs.sold_at,'+3 hours')>=date('now','+3 hours',?) GROUP BY r.id
-    ) GROUP BY id ORDER BY total DESC LIMIT 5`, org, from, org, from) });
+      SELECT r.id,r.name,COUNT(*) sales,SUM(p.amount) total FROM payments p JOIN routers r ON r.id=p.router_id WHERE p.org_id=? AND p.status='paid' AND p.amount>0 AND date(p.paid_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR p.router_id=?) GROUP BY r.id
+      UNION ALL SELECT r.id,r.name,COUNT(*) sales,SUM(vs.amount) total FROM voucher_sales vs JOIN vouchers v ON v.id=vs.voucher_id JOIN routers r ON r.id=v.router_id WHERE vs.org_id=? AND COALESCE(v.is_bonus,0)=0 AND date(vs.sold_at,'+3 hours') BETWEEN date(?) AND date(?) AND (? IS NULL OR v.router_id=?) GROUP BY r.id
+    ) GROUP BY id ORDER BY total DESC LIMIT 5`, org, startDate, endDate, routerId, routerId, org, startDate, endDate, routerId, routerId)
+  });
 }
 const ADM = ['owner', 'admin'], STAFF = ['owner', 'admin', 'manager', 'cashier'];
+const ops = operations({J,E,first,all,run,sha,encrypt,decrypt,rand,hex,phoneTZ,str});
+const speed = browserSpeed({J,E,run,first,authUser,sha,hmac,hex,rand,b64u,unb64u,te});
+const suite = managementSuite({J,E,first,all,run,ros,sha,hex,rand,decrypt,encrypt,phoneTZ,str,checkPw,getSet});
+const mapModule=networkMap({J,E,first,all,run,ros,hmac,hex,str});
 const routes = [
+  ...mapModule.routes,
+  ...suite.routes,
+  ...ops.routes,
   ['GET', /^\/api\/hotspot\/login$/, hotspotLogin],
   ['POST', /^\/api\/auth\/register$/, register], ['POST', /^\/api\/auth\/login$/, login],
   ['POST', /^\/api\/auth\/forgot-password$/, forgot], ['POST', /^\/api\/auth\/reset-password$/, reset],
   ['GET', /^\/api\/auth\/me$/, me, true], ['GET', /^\/api\/dashboard$/, dashboard, true],
+  ['GET', /^\/api\/noc\/summary$/, nocSummary, true],
   ['GET', /^\/api\/routers$/, listRouters, true], ['POST', /^\/api\/routers$/, addRouter, ADM],
   ['DELETE', /^\/api\/routers\/(\d+)$/, delRouter, ADM], ['POST', /^\/api\/routers\/(\d+)\/test$/, testRouter, [...ADM, 'technician']],
   ['GET', /^\/api\/routers\/(\d+)\/active$/, activeR, [...ADM, 'technician', 'manager']], ['GET', /^\/api\/packages$/, listPk, true], ['POST', /^\/api\/packages$/, addPk, ADM], ['PUT', /^\/api\/packages\/(\d+)$/, editPk, ADM], ['DELETE', /^\/api\/packages\/(\d+)$/, delPk, ADM],
@@ -593,10 +701,12 @@ const routes = [
   ['GET', /^\/api\/pay\/status\/([A-Z0-9]+)$/, payStatus], ['POST', /^\/api\/pay\/webhook$/, webhook],
 ];
 export default {
-  async scheduled(event, env, ctx) { ctx.waitUntil(expireVouchers(env)); },
+  async scheduled(event, env, ctx) { ctx.waitUntil(expireVouchers(env)); ctx.waitUntil(ops.tick(env).catch(e=>console.warn('Operations scheduler:',e.message))); },
   async fetch(req, env, ctx) {
     const p = new URL(req.url).pathname.replace(/(.)\/$/, '$1');
     try {
+      // Dispatch binary uploads before the generic JSON body reader.
+      if(p.startsWith('/api/ops/browser-speed/'))return await speed.handle(req,env);
       for (const [m, re, fn, auth] of routes) {
         const x = m === req.method && re.exec(p); if (!x) continue;
         const c = { req, env, ctx, params: x.slice(1), url: new URL(req.url) };
