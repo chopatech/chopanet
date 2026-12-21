@@ -35,13 +35,13 @@ const context={
   assert.equal(size,65536);assert.equal(opts.body.size,size);return Response.json({bytes:size});
  },
  Date:FakeDate,Intl,performance:{now:()=>{elapsed+=80;return elapsed}},crypto,Uint8Array,Blob,AbortController,AbortSignal,DOMException,Option:class{},atob,
- setTimeout:(f,ms)=>ms===250?0:setTimeout(f,ms),clearTimeout,setInterval:(fn,ms)=>{timers.push({fn,ms});return timers.length},console
+ setTimeout:(f,ms)=>ms===250||ms===0?0:ms<=1000?setImmediate(()=>{elapsed+=ms;f()}):setTimeout(f,ms),clearTimeout,setInterval:(fn,ms)=>{timers.push({fn,ms});return timers.length},console
 };
 vm.createContext(context);
 vm.runInContext(read('public/js/noc.js'),context);
 vm.runInContext(read('public/js/native-speed.js'),context);
 const speedTick=timers.at(-1).fn, summaryTick=timers.find(x=>x.ms===5000).fn;
-async function settle(){for(let i=0;i<100;i++){await new Promise(r=>setImmediate(r));if(!nodes['native-start'].disabled&&!held)return;}throw Error('test did not settle');}
+async function settle(){for(let i=0;i<100;i++){await new Promise(r=>setImmediate(r));if(!held)return;}throw Error('test did not settle');}
 await settle();
 await speedTick();await settle();
 assert.equal(starts,1);assert.equal(requestedLocks,1);
@@ -80,4 +80,4 @@ for(const [rate,arc] of [[300,195],[1300,260]]){
   assert.equal(nodes['meter-speed'].textContent,rate.toFixed(1));
   assert.equal(styles['speed-dial']['--speed-arc'],arc+'deg');
 }
-console.log('PASS: NOC uses native 5-second auto speed, real bounded uploads/downloads, distinct WAN metrics, router availability, office data, pause, hidden-page protection, and account-scoped cross-tab cache.');
+console.log('PASS: NOC uses native 10-second auto speed, real bounded uploads/downloads, distinct WAN metrics, router availability, office data, pause, hidden-page protection, and account-scoped cross-tab cache.');

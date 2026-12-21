@@ -118,7 +118,7 @@ def native_speed(base, token):
     """Measure office -> same ChopaNet origin. Bounded short samples, no external server."""
     root=base+"/api/ops/browser-speed/"
     try:
-        deadline=time.monotonic()+12
+        deadline=time.monotonic()+10
         session_start=time.monotonic()
         session=request(base,token,"/api/ops/browser-speed/start?mode=office",{},timeout=4).get("session")
         start_rtt=(time.monotonic()-session_start)*1000
@@ -144,30 +144,48 @@ def native_speed(base, token):
                 if count!=size:raise ValueError("Incomplete download")
                 return count
         pings=[start_rtt]
-        for i in range(1):
-            t=time.monotonic();transfer("ping?part="+str(i));pings.append((time.monotonic()-t)*1000)
-        def phase(name,size,upload):
-            now=time.monotonic()
-            total=transfer(f"{name}?part=1&bytes={size}",size,upload)
-            return round(total*8/max(time.monotonic()-now,.001)/1e6,3)
-        d=phase("download",131072,False)
-        u=phase("upload",65536,True)
+        rates={"download":[],"upload":[]}
+        for i,name in enumerate(("ping","download","ping","upload","ping")*2):
+            time.sleep(max(0,session_start+i-time.monotonic()))
+            t=time.monotonic()
+            if t>=deadline:break
+            if name=="ping":
+                transfer(f"ping?part={len(pings)-1}")
+                pings.append((time.monotonic()-t)*1000)
+            else:
+                size=131072 if name=="download" else 65536
+                transfer(f"{name}?part={len(rates[name])+1}&bytes={size}",size,name=="upload")
+                rates[name].append(max(time.monotonic()-t,.001))
+        time.sleep(max(0,deadline-time.monotonic()))
+        def average(name,size):
+            durations=rates[name]
+            if not durations:raise ValueError("Incomplete cycle")
+            return round(size*8*len(durations)/sum(durations)/1e6,3)
+        d,u=average("download",131072),average("upload",65536)
         return {"status":"ok","download_mbps":d,"upload_mbps":u,"ping_ms":round(sum(pings)/len(pings),3),"jitter_ms":round(sum(abs(a-b) for a,b in zip(pings,pings[1:]))/(len(pings)-1),3)}
     except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError) as e:
         print("Native office speed failed:",type(e).__name__,flush=True)
         return {"status":"failed"}
 
 def speed_loop(base,token,interval,mode,server_file):
+    def report(result):
+        try:
+            request(base,token,"/api/ops/agent/speed",result,timeout=4)
+            print("Office speed test:",result["status"],flush=True)
+        except Exception as e:
+            print("Office speed reporting failed:",type(e).__name__,flush=True)
     # Independent background thread: ongoing ICMP/SNMP probes never wait for speed tests.
     while True:
         start=time.monotonic()
         try:
             result=native_speed(base,token) if mode=="chopanet" else office_speed(server_file)
-            request(base,token,"/api/ops/agent/speed",result,timeout=4)
-            print("Office speed test:",result["status"],flush=True)
+            if mode=="chopanet":
+                threading.Thread(target=report,args=(result,),daemon=True).start()
+            else:report(result)
         except Exception as e:
-            print("Office speed reporting failed:",type(e).__name__,flush=True)
-        time.sleep(max(.25,interval-(time.monotonic()-start)))
+            print("Office speed test failed:",type(e).__name__,flush=True)
+        remaining=interval-(time.monotonic()-start)
+        if remaining>0:time.sleep(remaining)
 
 def main():
     env_file(os.path.join(os.path.dirname(__file__),".env"))
@@ -181,11 +199,12 @@ def main():
     if not allowed or any(n.version!=4 or n.prefixlen<16 for n in allowed):
         raise SystemExit("Configure narrow ALLOWED_TARGETS (IPv4, /16 or narrower).")
     interval=max(5,int(os.environ.get("POLL_SECONDS","5")))
-    speed_interval=int(os.environ.get("SPEEDTEST_INTERVAL_SECONDS","5"))
+    speed_interval=int(os.environ.get("SPEEDTEST_INTERVAL_SECONDS","10"))
     speed_mode=os.environ.get("SPEEDTEST_MODE","chopanet").lower()
     if speed_mode not in ("chopanet","librespeed"):raise SystemExit("Invalid SPEEDTEST_MODE")
     speed_file=os.environ.get("SPEEDTEST_SERVER_FILE",os.path.join(os.path.dirname(__file__),"speedtest-server.json"))
-    minimum=5 if speed_mode=="chopanet" else 3600
+    if speed_mode=="chopanet" and speed_interval>0:speed_interval=10
+    minimum=10 if speed_mode=="chopanet" else 3600
     if speed_interval>=minimum:
         threading.Thread(target=speed_loop,args=(base,token,speed_interval,speed_mode,speed_file),daemon=True).start()
     elif speed_interval!=0:print("Speed test off: interval must be >=",minimum,flush=True)

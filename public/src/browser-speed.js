@@ -26,7 +26,7 @@ export function browserSpeed({J,E,run,first,authUser,sha,hmac,hex,rand,b64u,unb6
     if(!await reserve(env,u.org,'browser-speed:start:'+mode+':'+u.id+':'+Math.floor(Date.now()/windowMs)))return E('Subiri kabla ya kuanza test nyingine.',429);
     const p=b64u(te.encode(JSON.stringify({org:u.org,id:u.id,mode,n:hex(rand(16)),exp:Date.now()+(auto?20000:180000)})));
     const signature=b64u(await hmac(env.JWT_SECRET,'browser-speed-v1.'+p));
-    return J({session:p+'.'+signature,maxDownloadBytes:auto?128*K:65*M,maxUploadBytes:auto?64*K:32*M+256*K,expiresInSeconds:auto?20:180});
+    return J({session:p+'.'+signature,maxDownloadBytes:auto?256*K:65*M,maxUploadBytes:auto?128*K:32*M+256*K,expiresInSeconds:auto?20:180});
   }
   async function health(req,env){
     const u=await authUser(req,env);
@@ -86,9 +86,9 @@ export function browserSpeed({J,E,run,first,authUser,sha,hmac,hex,rand,b64u,unb6
     const index=Number(part);
     let bytes=0;
     const auto=s.mode==='auto'||s.mode==='office';
-    if(name==='ping'){if(index>(auto?0:5))return E('Invalid test part',400);}
+    if(name==='ping'){if(index>5)return E('Invalid test part',400);}
     else {
-      if(auto?index!==1:index>4)return E('Invalid test part',400);
+      if(auto?(index<1||index>2):index>4)return E('Invalid test part',400);
       const raw=url.searchParams.get('bytes');if(!/^\d{1,8}$/.test(raw||''))return E('Invalid transfer size',400);
       bytes=Number(raw);
       const cap=name==='download'?(auto?128*K:index===0?M:16*M):(auto?64*K:index===0?256*K:8*M);

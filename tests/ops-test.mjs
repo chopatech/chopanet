@@ -102,8 +102,8 @@ console.log('PASS: in-app speed session, authentication, per-minute start quota,
 await denied(401,'/ops/browser-speed/health','GET',undefined,0);
 assert.equal((await ok('/ops/browser-speed/health')).ok,true);
 const auto=await ok('/ops/browser-speed/start?mode=auto','POST',{});
-assert.equal(auto.maxDownloadBytes,131072);
-assert.equal(auto.maxUploadBytes,65536);
+assert.equal(auto.maxDownloadBytes,262144);
+assert.equal(auto.maxUploadBytes,131072);
 await denied(429,'/ops/browser-speed/start?mode=auto','POST',{});
 assert.equal((await speedCall('download?part=1&bytes=131073',{token:auto.session})).status,413);
 assert.equal((await speedCall('upload?part=1&bytes=65537',{method:'POST',body:data,token:auto.session})).status,413);
@@ -113,10 +113,10 @@ assert.equal((await speedCall('ping?part=0',{token:office.session})).status,200)
 assert.equal((await speedCall('download?part=1&bytes=131073',{token:office.session})).status,413);
 await denied(429,'/ops/browser-speed/start?mode=office','POST',{},0,token);
 assert.equal((await ok('/ops/speed-history')).length,1);
-assert.equal((await speedCall('download?part=2&bytes=65536',{token:auto.session})).status,400);
-assert.equal((await speedCall('ping?part=3',{token:auto.session})).status,400);
-// Advance wall clock exactly 5 seconds; both quick sessions and office report must be permitted.
-const realNow=Date.now,future=Date.now()+5000;
+assert.equal((await speedCall('download?part=3&bytes=65536',{token:auto.session})).status,400);
+assert.equal((await speedCall('ping?part=6',{token:auto.session})).status,400);
+// Advance wall clock exactly 10 seconds; both quick sessions and office report must be permitted.
+const realNow=Date.now,future=Date.now()+10000;
 Date.now=()=>future;
 try{
  const later=await ok('/ops/browser-speed/start?mode=auto','POST',{});

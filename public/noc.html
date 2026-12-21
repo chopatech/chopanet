@@ -37,14 +37,14 @@
       <div id="err" class="error" role="alert" hidden></div>
       <section class="kpis" aria-label="Network summary">
         <article class="panel kpi"><div class="kpi-head"><span>ACTIVE SESSIONS</span><span class="symbol teal">◉</span></div><div class="metric" id="users">—</div><div class="kpi-foot"><span>Hotspot <b id="hot">—</b></span><span>PPPoE <b id="ppp">—</b></span></div></article>
-        <article class="panel kpi"><div class="kpi-head"><span>SPEED TEST · DOWNLOAD</span><span class="symbol teal">↓</span></div><div class="metric"><span id="native-down">—</span><small>Mbps</small></div><div class="kpi-foot">Hiki kifaa → ChopaNet · 5s</div></article>
-        <article class="panel kpi"><div class="kpi-head"><span>SPEED TEST · UPLOAD</span><span class="symbol blue">↑</span></div><div class="metric"><span id="native-up">—</span><small>Mbps</small></div><div class="kpi-foot">Hiki kifaa → ChopaNet · 5s</div></article>
+        <article class="panel kpi"><div class="kpi-head"><span>SPEED TEST · DOWNLOAD</span><span class="symbol teal">↓</span></div><div class="metric"><span id="native-down">—</span><small>Mbps</small></div><div class="kpi-foot">Hiki kifaa → ChopaNet · 10s</div></article>
+        <article class="panel kpi"><div class="kpi-head"><span>SPEED TEST · UPLOAD</span><span class="symbol blue">↑</span></div><div class="metric"><span id="native-up">—</span><small>Mbps</small></div><div class="kpi-foot">Hiki kifaa → ChopaNet · 10s</div></article>
         <article class="panel kpi"><div class="kpi-head"><span>ROUTERS ONLINE</span><span class="symbol green">⌘</span></div><div class="metric" id="routers">—</div><div class="kpi-foot"><span><i class="tiny-dot green-dot"></i> <b id="online-count">—</b> online</span><span><i class="tiny-dot red-dot"></i> <b id="offline-count">—</b> offline</span></div></article>
         <article class="panel kpi alert-kpi"><div class="kpi-head"><span>FAILED PAYMENTS</span><span class="symbol amber">!</span></div><div class="metric" id="failed-count">—</div><div class="kpi-foot">Recent alerts · <a href="dashboard.html#tx">Transactions ↗</a></div></article>
       </section>
       <div class="middle">
         <section class="panel health speed-health" id="speed-panel" aria-labelledby="health-title">
-          <div class="panel-heading"><div><h2 id="health-title">Live Speed Test</h2><p>Auto · kila sekunde 5</p></div><span class="section-tag live-pill" id="live-state">READY</span></div>
+          <div class="panel-heading"><div><h2 id="health-title">Live Speed Test</h2><p>Mizunguko ya sekunde 10</p></div><span class="section-tag live-pill" id="live-state">READY</span></div>
           <div class="gauge-wrap speedometer-wrap">
             <div class="meter speed-dial" id="speed-dial" role="img" aria-label="Speedometer: no measurement yet">
               <div class="dial-track" aria-hidden="true"></div>
@@ -60,7 +60,7 @@
           <div class="test-progress" role="progressbar" aria-label="Speed Test progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="native-progress"></i></div>
           <div class="speed-status" id="native-status" role="status" aria-live="polite">Inasubiri kipimo cha kwanza.</div>
           <div class="test-clock" id="native-time">Hiki kifaa → ChopaNet</div>
-          <div class="speed-next" id="live-next">Auto test · 5s</div>
+          <div class="speed-next" id="live-next">Auto test · 10s</div>
           <div class="speed-latency"><span>Ping <b id="native-ping">—</b> ms</span><span>Jitter <b id="native-jitter">—</b> ms</span></div>
           <div class="router-mini-heading"><b>Router availability</b><strong id="availability">—</strong></div>
           <div class="stats router-mini">
@@ -110,5 +110,5 @@
   </div>
 </div>
 <script src="js/noc.js?v=8" defer></script>
-<script src="js/native-speed.js?v=6" defer></script>
+<script src="js/native-speed.js?v=7" defer></script>
 </body></html>

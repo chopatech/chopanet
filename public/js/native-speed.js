@@ -6,10 +6,7 @@ const onNoc=document.body?.dataset.speedView==='noc';
 const root='/api/ops/browser-speed/',K=1024,M=K*K;
 let current=null,healthBusy=false,next=0,nextHealth=0,healthAt=0,previousPing=null;
 const results=[],checks=[];
-const intervals=[5,15,30,60,300,900,1800,3600];
-// Previous releases stored minutes. New seconds-based key applies the 30-second default.
-let interval=Number(localStorage.getItem('chopa_live_interval_seconds_v4'))||5;
-if(!intervals.includes(interval)||onNoc)interval=5;
+const interval=10,cycleMs=interval*1000;
 let enabled=localStorage.getItem('chopa_live_enabled')!=='0';
 const active=()=>!document.hidden&&(onNoc||(location.hash==='#speed'&&!$('speed').hidden));
 
@@ -51,7 +48,7 @@ function restoreShared(){
   set('native-time',(x.mode==='auto'?'Quick test · ':'Full test · ')+new Date(x.at).toLocaleString('en-GB',{timeZone:'Africa/Dar_es_Salaam'})+' EAT');
   say('Kipimo cha mwisho cha browser hii. Auto test inaendelea kila '+interval+'s.');
   results.push({at:x.at,download_mbps:x.download_mbps,upload_mbps:x.upload_mbps});if(results.length>96)results.shift();renderHistory();
-  next=Math.max(next,x.at+interval*1000);
+
   return true;
 }
 const set=(id,v)=>{const el=$(id);if(el)el.textContent=v;};
@@ -142,9 +139,9 @@ async function runTest(mode="manual"){
 }
 async function performTest(mode="manual"){
   if(current)return;
-  const controller=new AbortController(),context={controller,signal:controller.signal,session:null,mode,startedAt:Date.now()};
-  const deadline=mode==='auto'?setTimeout(()=>controller.abort(new DOMException('Quick test timeout','TimeoutError')),12000):null;
-  current=context;start.disabled=true;$('native-cancel').hidden=false;
+  const controller=new AbortController(),context={controller,signal:controller.signal,session:null,mode,startedAt:performance.now()};
+  const deadline=mode==='auto'?setTimeout(()=>controller.abort(new DOMException('Quick test timeout','TimeoutError')),cycleMs+500):null;
+  current=context;start.disabled=mode==='manual';$('native-cancel').hidden=false;
   if(mode==='manual')['native-down','native-up','native-ping','native-jitter','native-time'].forEach(id=>set(id,'—'));
   progress(0);gauge('CONNECTING','—');say('Inaunganisha ChopaNet server…');
   try{
@@ -154,7 +151,7 @@ async function performTest(mode="manual"){
     if(!context.session)throw Error('Speed Test API haijapatikana.');
     ensureActive(context);
     if(mode==='auto'){
-      await quickTest(context);return;
+      await quickTest(context);context.complete=true;return;
     }
     gauge('PING / JITTER','—','ms');say('Inapima muda wa mawasiliano…');
     await request(context,'ping?part=0'); // warm connection
@@ -186,29 +183,66 @@ async function performTest(mode="manual"){
     ['native-down','native-up','native-ping','native-jitter'].forEach(id=>set(id,'—'));progress(0);gauge(aborted?'CANCELLED':'TEST FAILED','—');
     say(aborted?'Test imesitishwa.':(e.message||'Imeshindwa kufanya test. Jaribu tena.'),!aborted);
     if(!aborted){invalidateSample();set('native-time','Kipimo hakijakamilika');results.push({at:Date.now(),download_mbps:null,upload_mbps:null});if(results.length>96)results.shift();renderHistory();}
-  }finally{if(deadline!==null)clearTimeout(deadline);current=null;start.disabled=false;$('native-cancel').hidden=true;start.textContent='▶ Full Test';next=mode==='auto'?Math.max(context.startedAt+interval*1000,Date.now()+1000):Date.now()+interval*1000;}
+  }finally{if(deadline!==null)clearTimeout(deadline);current=null;start.disabled=false;$('native-cancel').hidden=true;start.textContent='▶ Full Test';next=context.complete||mode==='manual'?0:Date.now()+1000;
+    // Release the browser lock before starting a new measurement.
+    if(enabled&&active())setTimeout(tick,0);}
  }
-async function quickTest(context){
-  gauge('QUICK PING','—','ms');say('Auto test · inapima HTTP ping…');
-  const samples=[context.startRtt];
-  const pingStart=performance.now();await request(context,'ping?part=0');ensureActive(context);samples.push(performance.now()-pingStart);progress(21);
-  const ping=samples.reduce((a,b)=>a+b,0)/samples.length,jitter=samples.slice(1).reduce((n,x,i)=>n+Math.abs(x-samples[i]),0)/(samples.length-1);
-  say('Auto test · Download…');gauge('QUICK DOWNLOAD','—');let t=performance.now(),received=0,lastDraw=0;
-  const dBytes=await down(context,1,128*K,n=>{
-    received+=n;progress(21+received/(128*K)*39);
-    // Live transfer indication only from bytes actually received.
-    if(onNoc){const now=performance.now();if(now-t>=100&&now-lastDraw>=100){lastDraw=now;gauge('QUICK DOWNLOAD',rate(received,now-t));}}
+function sampleTime(context,ms){
+  const delay=context.startedAt+ms-performance.now();
+  if(delay<=0)return Promise.resolve();
+  return new Promise((resolve,reject)=>{
+    const cancel=()=>{clearTimeout(timer);reject(context.signal.reason);};
+    const timer=setTimeout(()=>{context.signal.removeEventListener('abort',cancel);resolve();},delay);
+    context.signal.addEventListener('abort',cancel,{once:true});
   });
-  ensureActive(context);const d=rate(dBytes,performance.now()-t);
-  say('Auto test · Upload…');gauge('QUICK UPLOAD','—');t=performance.now();
-  const uBytes=await up(context,1,64*K);ensureActive(context);const u=rate(uBytes,performance.now()-t);
+}
+async function quickTest(context){
+  const samples=[context.startRtt],times={download:0,upload:0},counts={download:0,upload:0};
+  let ping,jitter,part=0;
+  // Fixed offsets keep network latency out of the sampling schedule.
+  const slots=['ping','download','ping','upload','ping','ping','download','ping','upload','ping'];
+  for(const [i,kind] of slots.entries()){
+    await sampleTime(context,i*1000);
+    ensureActive(context);
+    if(performance.now()-context.startedAt>=cycleMs)break;
+    progress(i*10);
+    set('live-next','Kipimo · '+(i+1)+' / 10 s');
+    const t=performance.now();
+    if(kind==='ping'){
+      await request(context,'ping?part='+part++);
+      ensureActive(context);
+      samples.push(performance.now()-t);
+      ping=samples.reduce((a,b)=>a+b,0)/samples.length;
+      jitter=samples.slice(1).reduce((n,x,j)=>n+Math.abs(x-samples[j]),0)/(samples.length-1);
+      set('native-ping',fmt(ping));set('native-jitter',fmt(jitter));
+      if(!i)gauge('PING',ping,'ms');
+    }else{
+      const download=kind==='download',n=++counts[kind];
+      const bytes=download?await down(context,n,128*K):await up(context,n,64*K);
+      ensureActive(context);
+      times[kind]+=Math.max(1,performance.now()-t);
+      const speed=rate(n*bytes,times[kind]);
+      set(download?'native-down':'native-up',fmt(speed));gauge(kind.toUpperCase(),speed);
+    }
+    say('Inapima kasi · '+(i+1)+' / 10 s');
+  }
+  await sampleTime(context,cycleMs);
+  ensureActive(context);
+  if(!counts.download||!counts.upload)throw Error('Kipimo hakijakamilika.');
+  const d=rate(counts.download*128*K,times.download),u=rate(counts.upload*64*K,times.upload);
   for(const [id,value] of [['native-down',d],['native-up',u],['native-ping',ping],['native-jitter',jitter]])set(id,fmt(value));
   gauge('TEST COMPLETE',d);progress(100);set('native-time','Quick test: '+new Date().toLocaleString('en-GB',{timeZone:'Africa/Dar_es_Salaam'})+' EAT');
   say(onNoc?'Quick test imekamilika · makadirio ya kasi.':'Auto test imekamilika. Hili ni kipimo kifupi; tumia Full Test kupima kasi kamili kwa usahihi zaidi.');
   results.push({at:publishSample(d,u,ping,jitter,'auto'),download_mbps:d,upload_mbps:u});if(results.length>96)results.shift();renderHistory();
 }
-start.onclick=()=>runTest('manual');
-$('native-cancel').onclick=()=>{if(current)current.controller.abort();};
+start.onclick=async()=>{
+  if(current?.mode==='auto'){
+    current.controller.abort();
+    await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  return runTest('manual');
+};
+$('native-cancel').onclick=()=>{if(current?.mode==='auto')$('live-toggle').onclick();else if(current)current.controller.abort();};
 function drawHistory(canvas,rows){
   if(!canvas)return;const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;
   const ctx=canvas.getContext('2d'),dpr=window.devicePixelRatio||1;canvas.width=w*dpr;canvas.height=h*dpr;ctx.scale(dpr,dpr);
@@ -232,18 +266,18 @@ async function pollOffice(){
   try{const r=await fetch('/api/ops/speed-history',{headers:{Authorization:'Bearer '+localStorage.getItem('chopa_token')},cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok)throw Error('Office data unavailable');const rows=await r.json();officeRows=rows.map(x=>({...x,at:x.measured_at}));const x=rows.at(-1),fresh=x&&Date.now()-x.measured_at<15000;
     for(const [id,key] of [['office-down','download_mbps'],['office-up','upload_mbps'],['office-ping','ping_ms']])set(id,x?.status==='ok'?fmt(x[key]):'—');
     set('office-speed-time',x?(fresh?'Latest':'STALE')+' · '+x.status+' · '+new Date(x.measured_at).toLocaleString('en-GB',{timeZone:'Africa/Dar_es_Salaam'})+' EAT':'Washa monitoring-agent ya ofisini kupata data.');
-    set('ops-live-time','Auto · 5s · '+new Date().toLocaleTimeString('en-GB',{timeZone:'Africa/Dar_es_Salaam'}));
+    set('ops-live-time','Auto · 10s · '+new Date().toLocaleTimeString('en-GB',{timeZone:'Africa/Dar_es_Salaam'}));
     set('office-empty',officeRows.length?'':'Hakuna vipimo vya ofisini bado.');$('office-empty').hidden=officeRows.length>0;drawHistory($('office-chart'),officeRows);
   }catch(e){set('office-speed-time','Office data unavailable · check connection');set('ops-live-time','Office refresh failed · last data');}finally{officeBusy=false;}
 }
 function state(text,kind){set('live-state',text);$('live-state').className=(onNoc?'section-tag ':'')+'live-pill '+kind;}
 async function health(){
-  if(healthBusy||current||!active()||!enabled)return;
+  if(healthBusy||!active()||!enabled)return;
   healthBusy=true;const begin=performance.now();
   try{
     const r=await fetch(root+'health',{headers:{Authorization:'Bearer '+localStorage.getItem('chopa_token')},cache:'no-store',signal:AbortSignal.timeout(8000)});
     if(!r.ok)throw Error('HTTP '+r.status);await r.json();
-    const ping=performance.now()-begin;healthAt=Date.now();checks.push(true);set('live-connection','Online');set('live-ping',fmt(ping)+' ms');set('live-jitter',previousPing===null?'—':fmt(Math.abs(ping-previousPing))+' ms');previousPing=ping;state('LIVE','good');
+    const ping=performance.now()-begin;healthAt=Date.now();checks.push(true);set('live-connection','Online');set('live-ping',fmt(ping)+' ms');set('live-jitter',previousPing===null?'—':fmt(Math.abs(ping-previousPing))+' ms');previousPing=ping;if(!current)state('LIVE','good');
   }catch(e){checks.push(false);previousPing=null;set('live-connection','Unreachable');set('live-ping','—');set('live-jitter','—');state('NO RESPONSE','bad');}
   finally{if(checks.length>20)checks.shift();set('live-loss',Math.round(checks.filter(v=>!v).length/checks.length*100)+'%');healthBusy=false;}
 }
@@ -251,17 +285,16 @@ function settings(){
   if($('live-interval'))$('live-interval').value=String(interval);set('live-toggle',enabled?'Pause':'Resume');
 }
 $('live-toggle').onclick=()=>{enabled=!enabled;localStorage.setItem('chopa_live_enabled',enabled?'1':'0');if(!enabled&&current?.mode==='auto')current.controller.abort();if(enabled){next=0;nextHealth=0;}settings();tick();};
-if($('live-interval'))$('live-interval').onchange=()=>{interval=Number($('live-interval').value);if(!intervals.includes(interval))interval=5;localStorage.setItem('chopa_live_interval_seconds_v4',String(interval));next=Date.now()+interval*1000;tick();};
 let tickBusy=false;
 async function tick(){
   if(tickBusy)return;tickBusy=true;
   try{
     if(!active()){if(current?.mode==='auto')current.controller.abort();return;}
     const now=Date.now();
-    if(!onNoc&&now>=officeDue){officeDue=now+5000;void pollOffice();}
+    if(!onNoc&&now>=officeDue){officeDue=now+cycleMs;void pollOffice();}
     if(!enabled){state('PAUSED','');set('live-next','Auto monitoring paused · last result');set('live-connection','Paused');set('live-ping','—');set('live-jitter','—');return;}
-    if(current||lockPending){state('TESTING','good');set('live-next','Speed test in progress');return;}
-    if(now>=nextHealth){nextHealth=now+5000;await health();}
+    if(now>=nextHealth){nextHealth=now+5000;if(current||checks.at(-1))void health();else await health();}
+    if(current||lockPending){state('TESTING','good');return;}
     if(!active()||!enabled||current)return;
     restoreShared();
     // When there is no recent completed sample, don't present old Mbps as live.
@@ -270,7 +303,7 @@ async function tick(){
       gauge('STALE','—');progress(0);say('Kipimo cha mwisho kimepitwa na wakati. Inasubiri test mpya.',true);
     }
     if(now>=next&&healthAt&&Date.now()-healthAt<15000&&checks.at(-1)){
-      next=Date.now()+interval*1000;void runTest('auto');state('TESTING','good');set('live-next','Speed test in progress');return;
+      next=0;void runTest('auto');state('TESTING','good');set('live-next','Speed test in progress');return;
     }
     if(checks.at(-1)&&healthAt&&Date.now()-healthAt<15000)state('LIVE','good');
     else if(checks.length)state('NO RESPONSE','bad');

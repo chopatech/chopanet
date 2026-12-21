@@ -37,9 +37,9 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(result["status"],"ok")
         self.assertGreater(result["download_mbps"],0)
         self.assertGreater(result["upload_mbps"],0)
-        self.assertEqual(calls.count("ping"),1)
-        self.assertEqual(calls.count("download"),1)
-        self.assertEqual(calls.count("upload"),1)
+        self.assertEqual(calls.count("ping"),6)
+        self.assertEqual(calls.count("download"),2)
+        self.assertEqual(calls.count("upload"),2)
         with patch.object(agent,"request",side_effect=ValueError("unavailable")):
             self.assertEqual(agent.native_speed("https://chopanet.test","a"*64)["status"],"failed")
 if __name__=="__main__":unittest.main()

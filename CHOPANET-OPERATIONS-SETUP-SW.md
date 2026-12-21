@@ -110,12 +110,12 @@ Admin > SMS & Phone Alerts. Credentials huhifadhiwa encrypted kwa ENC_KEY iliyop
 
 ## 7. Live Speed Monitoring ndani ya ChopaNet
 
-**Baada ya redeploy:** Admin Dashboard > Speed Test. Auto Monitoring inaanza ukiwa kwenye tab ya Speed Test, bila URL ya LibreSpeed. Hali ya HTTP connection, HTTP ping na jitter husasishwa kila sekunde 5 kati ya speed tests. Failed HTTP checks ni asilimia ya checks 20 za mwisho zilizoshindwa, si ICMP packet loss. Online ina maana browser inafikia ChopaNet, si uptime ya vifaa vyote.
+**Baada ya redeploy:** Admin Dashboard > Speed Test. Auto Monitoring inaanza ukiwa kwenye tab ya Speed Test, bila URL ya LibreSpeed. Hali ya HTTP connection, HTTP ping na jitter husasishwa kila sekunde 5 wakati wa speed test. Failed HTTP checks ni asilimia ya checks 20 za mwisho zilizoshindwa, si ICMP packet loss. Online ina maana browser inafikia ChopaNet, si uptime ya vifaa vyote.
 
-- Auto speed test inaanza mara moja baada ya check kufanikiwa, kisha kila sekunde 5 (chagua 5s, 15s, 30s, 1min, 5min, 15min, 30min au 60min). Next auto test ina countdown.
-- Auto test hutumia hadi KiB 192 (128 KiB download na 64 KiB upload, bila HTTP overhead) kwa kipimo, Full Test hadi takriban MB 105. Hivyo vipimo vifupi ni makadirio na vinaweza kusoma chini ya kasi halisi ya link ya 300/500 Mbps. Full Test ni kipimo kikubwa cha ziada ukihitaji. Chagua ratiba isiyoathiri wateja. Pause inazuia vipimo vya browser; Resume inaanza tena.
+- Kila mzunguko wa sekunde 10 una vipimo viwili vya download, viwili vya upload na sita vya ping. Mzunguko mpya unaanza mara moja.
+- Auto test hutumia hadi KiB 384 (256 KiB download na 128 KiB upload, bila HTTP overhead) kwa kipimo, Full Test hadi takriban MB 105. Hivyo vipimo vifupi ni makadirio na vinaweza kusoma chini ya kasi halisi ya link ya 300/500 Mbps. Full Test ni kipimo kikubwa cha ziada ukihitaji. Chagua ratiba isiyoathiri wateja. Pause inazuia vipimo vya browser; Resume inaanza tena.
 - Browser husimamisha auto test ukienda tab nyingine, ukifunga/ukificha ukurasa. Historia ya browser ni ya session hiyo. Data za kifaa kingine hazichanganywi na data za ofisini.
-- Office speed history inasomwa kutoka D1 kila sekunde 5 kwenye Speed Test, na NOC hujisasisha kila sekunde 5 na inaonyesha kipimo cha mwisho na stale status (zaidi ya sekunde 15). NOC WAN traffic ni matumizi halisi ya interface iliyochaguliwa, si speed test.
+- Office speed history inasomwa kutoka D1 kila sekunde 10 kwenye Speed Test, na NOC hujisasisha kila sekunde 5 na inaonyesha kipimo cha mwisho na stale status (zaidi ya sekunde 15). NOC WAN traffic ni matumizi halisi ya interface iliyochaguliwa, si speed test.
 
 ### 24/7 Office speed monitoring (bila LibreSpeed)
 Tumia PC/server ya Linux inayowaka muda wote kwenye network ya ofisini. Ikiwa agent iliyopita ipo, badilisha agent.py tu, hifadhi token na subnet settings zilizopo, kisha rekebisha .env. Ikiwa haipo, tumia maelekezo ya section 2: generate agent token katika Network Monitoring, andaa .env kwa URL halisi ya ChopaNet, token na ALLOWED_TARGETS zako. Usitumie token ya mfano.
@@ -123,25 +123,25 @@ Tumia PC/server ya Linux inayowaka muda wote kwenye network ya ofisini. Ikiwa ag
 Katika monitoring-agent/.env hakikisha:
 ```ini
 SPEEDTEST_MODE=chopanet
-SPEEDTEST_INTERVAL_SECONDS=5
+SPEEDTEST_INTERVAL_SECONDS=10
 POLL_SECONDS=5
 ```
-5 = sekunde 5; 0 inazima. Native mode lazima iwe >=5. Agent iliyopo yenye interval 30, 900 au 0 lazima ibadilishwe kuwa 5. Native agent haihitaji librespeed-cli au server JSON. Inaendesha vipimo vyake (takriban KiB 192/test) kwa thread tofauti huku ikifanya ping/SNMP ya vifaa. Inaanza kupima mara baada ya agent kuwashwa, kisha kila sekunde 5. Office agent inapima ofisi hadi ChopaNet Worker/Cloudflare, si speed ya simu unayotumia kuangalia dashboard.
+Weka 10 kwa vipimo vya sekunde 10 mfululizo au 0 kuzima. Katika hali ya chopanet thamani yoyote chanya inatumia sekunde 10. Wakala hupima kutoka ofisini hadi ChopaNet.
 
 Restart agent (ikiwa una service iliyowekwa):
 ```bash
 sudo systemctl restart chopanet-agent
 sudo systemctl status chopanet-agent
 ```
-Au jaribu `python3 agent.py` ndani ya monitoring-agent/ ikiwa .env imewekwa. Hakikisha agent inaendelea kuwaka; browser dashboard si lazima iwe wazi. Hifadhi token kwa usalama. Data ya office inahifadhiwa siku 30, historia ya mwisho ya vipimo 96 (takriban dakika 8 kwa ratiba hii) huonekana kwenye dashboard. Matokeo yakikosekana au yakiwa stale, kagua Internet/agent/power. Legacy LibreSpeed inapatikana kwa kuweka SPEEDTEST_MODE=librespeed na interval >=3600 pamoja na CLI/server iliyopitishwa.
+Au jaribu `python3 agent.py` ndani ya monitoring-agent/ ikiwa .env imewekwa. Hakikisha agent inaendelea kuwaka; browser dashboard si lazima iwe wazi. Hifadhi token kwa usalama. Data ya office inahifadhiwa siku 30, historia ya mwisho ya vipimo 96 (takriban dakika 16 kwa ratiba hii) huonekana kwenye dashboard. Matokeo yakikosekana au yakiwa stale, kagua Internet/agent/power. Legacy LibreSpeed inapatikana kwa kuweka SPEEDTEST_MODE=librespeed na interval >=3600 pamoja na CLI/server iliyopitishwa.
 
 ### Update
 Kwa mfumo uliokuwa na migration-isp-operations.sql hakuna migration mpya. Deploy kutoka root folder:
 ```bash
 npx wrangler deploy
 ```
-Fanya Ctrl+F5. Native endpoints zinatumia auth, signed sessions na capped transfers. Kagua gharama/quota za server na Internet; auto kila sekunde 5 inaweza kutumia takriban MiB 3240 (3.16 GiB) kwa siku kwa browser moja iliyo wazi muda wote, na kiwango hicho kwa office agent, pamoja na HTTP overhead. Zote zikiwashwa ni takriban GiB 6.33/siku. Ratiba huanza kipimo kila sekunde 5 inapowezekana; ikichelewa kwa sababu ya connection, haitaanzisha vipimo vinavyoingiliana. Pause au ongeza interval ikiwa inahitajika; usiache Full Test ikiendelea kila mara. Matokeo si kipimo cha SLA kilichothibitishwa. 
+Fanya Ctrl+F5. Native endpoints zinatumia auth, signed sessions na capped transfers. Kagua gharama/quota za server na Internet; auto kila sekunde 10 inaweza kutumia takriban MiB 3240 (3.16 GiB) kwa siku kwa browser moja iliyo wazi muda wote, na kiwango hicho kwa office agent, pamoja na HTTP overhead. Zote zikiwashwa ni takriban GiB 6.33/siku. Ratiba huanza kipimo kila sekunde 10 inapowezekana; ikichelewa kwa sababu ya connection, haitaanzisha vipimo vinavyoingiliana. Tumia Pause ikiwa inahitajika; usiache Full Test ikiendelea kila mara. Matokeo si kipimo cha SLA kilichothibitishwa. 
 Majaribio: node tests/ops-test.mjs, node tests/native-speed-ui-test.mjs, node tests/live-refresh-test.mjs, python3 tests/test_agent.py (D1/DOM/mocked agent, hakuna speed test halisi kwenye TTCL au production).
 
 ### Live refresh ya mfumo mzima
-Dashboard kuu, miamala, wateja/vocha, plans, router status, ripoti, sessions, notifications na Operations lists zimesetiwa kusoma data mpya kila sekunde 5 zikiwa wazi. UI haitaanzisha request nyingine kama ya awali haijaisha, na haifanyi refresh inayofuta mipangilio ya fomu unayoandika, modal, print batch au payment flow. NOC inaonyesha counter mpya ya WAN/MikroTik kila poll inayofanikiwa. Hali ya OLT, AP, SNMP na ICMP pia hupimwa kwa ratiba ya POLL_SECONDS=5, bila vipimo kuingiliana. Kifaa kisichojibu au targets nyingi zinaweza kuchelewesha cycle; timestamps zinaonyesha muda halisi wa sample. History ya kifaa huhifadhi sample kila sekunde 30 kwa kawaida na kila status change, huku UI ikiwa na sample mpya zaidi kila poll. Ongeza POLL_SECONDS hadi 30/60 ukiwa na vifaa vingi au quota ndogo. Kwa speed ya ofisini, badilisha agent.py, SPEEDTEST_INTERVAL_SECONDS=5 na POLL_SECONDS=5. Hakuna schema migration mpya. Ratiba ya 5s inaweza kuongeza matumizi ya D1/API na Internet; monitor quota na ongeza interval au Pause kama inahitajika.
+Dashboard kuu, miamala, wateja/vocha, plans, router status, ripoti, sessions, notifications na Operations lists zimesetiwa kusoma data mpya kila sekunde 5 zikiwa wazi. UI haitaanzisha request nyingine kama ya awali haijaisha, na haifanyi refresh inayofuta mipangilio ya fomu unayoandika, modal, print batch au payment flow. NOC inaonyesha counter mpya ya WAN/MikroTik kila poll inayofanikiwa. Hali ya OLT, AP, SNMP na ICMP pia hupimwa kwa ratiba ya POLL_SECONDS=5, bila vipimo kuingiliana. Kifaa kisichojibu au targets nyingi zinaweza kuchelewesha cycle; timestamps zinaonyesha muda halisi wa sample. History ya kifaa huhifadhi sample kila sekunde 30 kwa kawaida na kila status change, huku UI ikiwa na sample mpya zaidi kila poll. Ongeza POLL_SECONDS hadi 30/60 ukiwa na vifaa vingi au quota ndogo. Kwa speed ya ofisini, badilisha agent.py, SPEEDTEST_INTERVAL_SECONDS=10 na POLL_SECONDS=5. Hakuna schema migration mpya. Ratiba ya 5s inaweza kuongeza matumizi ya D1/API na Internet; monitor quota na ongeza interval au Pause kama inahitajika.

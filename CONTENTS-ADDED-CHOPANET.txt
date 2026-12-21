@@ -29,8 +29,8 @@ IMPORTANT LIMITATIONS
 - Do not expose RouterOS API, SNMP, SSH, or admin dashboards directly to the public Internet. Use VPN and firewall rules.
 
 Live speed update:
-- Local speed tab: automatic 5-second HTTP health and capped quick auto tests (192 KiB each), adjustable interval, pause/resume, countdown, chart.
+- Local speed tab: automatic 5-second HTTP health and capped quick auto tests (384 KiB per 10-second cycle), pause/resume, progress, chart.
 - Remote office speed: native ChopaNet agent scheduled test (no LibreSpeed website), stored speed history, NOC stale indicator.
 - Existing D1 operations migration; no extra schema change. Tests: tests/ops-test.mjs, tests/native-speed-ui-test.mjs, tests/test_agent.py.
 
-- Main dashboard, sessions, notifications, NOC and Operations data refreshed at 5-second intervals while visible; form edits protected. Office native speed agent defaults to 5 seconds. Device ICMP/SNMP also defaults to 5 seconds, with latest live samples and 30-second archived routine history.
+- Main dashboard, sessions, notifications, NOC and Operations data refreshed at 5-second intervals while visible; form edits protected. Office native speed agent defaults to 10 seconds. Device ICMP/SNMP also defaults to 5 seconds, with latest live samples and 30-second archived routine history.

@@ -24,7 +24,7 @@ async function load(auto=false){
   else if(section==='support'||section==='technicians'){const [t,x]=await Promise.all([Api.get('/ops/tickets'),Api.get('/ops/technicians')]);if(serial!==loadId)return;D.tickets=t;D.techs=x;renderTickets();renderTech();}
   else if(section==='inventory'){const d=await Api.get('/ops/stock');if(serial!==loadId)return;D.stock=d;renderStock();}
   else if(section==='alerts'){const [c,d]=await Promise.all([Api.get('/ops/config'),Api.get('/ops/deliveries')]);if(serial!==loadId)return;D.config=c;renderAlertConfig(d,auto);}
- if(serial===loadId) $('ops-live-time').textContent='Auto · 5s · '+new Date().toLocaleTimeString('en-GB',{timeZone:'Africa/Dar_es_Salaam'});
+ if(serial===loadId) $('ops-live-time').textContent=(current==='speed'?'Auto · 10s · ':'Auto · 5s · ')+new Date().toLocaleTimeString('en-GB',{timeZone:'Africa/Dar_es_Salaam'});
  }catch(e){if(serial===loadId){$('ops-live-time').textContent='Refresh failed · last data';if(!auto)notice(e.message+(String(e.message).includes('Server error')?' — Apply migration-isp-operations.sql before deployment.':''),true);}}finally{loading--;}
 }
 function renderOverview(o){
