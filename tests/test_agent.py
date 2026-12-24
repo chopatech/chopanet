@@ -10,6 +10,51 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(agent.parse_ping(output),(12.0,4.0,60.0))
         self.assertEqual(agent.parse_ping("5 packets transmitted, 0 received, 100% packet loss"),(None,None,100.0))
         self.assertEqual(agent.parse_ping("operation not permitted"),(None,None,None))
+    def test_fast_loss(self):
+        allowed=[ipaddress.ip_network("192.168.88.0/24")]
+        for kind in ("ap","router"):
+            with patch.object(agent,"cmd") as command, patch.object(agent,"snmp") as snmp:
+                command.return_value.stdout="3 packets transmitted, 0 received, 100% packet loss"
+                row=agent.probe({"id":2,"kind":kind,"snmp":True,"host":"192.168.88.3"},allowed)
+                self.assertEqual(row["loss_pct"],100)
+                self.assertEqual(command.call_args.kwargs["timeout"],3)
+                snmp.assert_not_called()
+    def test_ap_one_retry_and_no_false_alarm(self):
+        from types import SimpleNamespace
+        target={"id":3,"kind":"ap","host":"192.168.88.3"}
+        allowed=[ipaddress.ip_network("192.168.88.0/24")]
+        fail=SimpleNamespace(stdout="1 packets transmitted, 0 received, 100% packet loss",returncode=1)
+        ok=SimpleNamespace(stdout="time=1.23 ms, 0% packet loss",returncode=0)
+        for replies,loss in [([ok],0),([fail,ok],50),([fail,fail],100)]:
+            with patch.object(agent,"cmd",side_effect=replies) as ping:
+                row=agent.ap_ping(target,allowed)
+                self.assertEqual(row["loss_pct"],loss)
+                self.assertEqual(ping.call_count,len(replies))
+        with patch.object(agent,"cmd",side_effect=OSError()):
+            self.assertIsNone(agent.ap_ping(target,allowed)["loss_pct"])
+    def test_fast_changes(self):
+        import time,threading
+        from types import SimpleNamespace
+        class Done(Exception):pass
+        recorded=[]
+        start=time.monotonic()
+        signal=threading.Event()
+        def targets():
+            if len(recorded)>=3 or time.monotonic()-start>4:raise Done()
+            return [{"id":4,"kind":"ap","host":"192.168.88.4"}]
+        def mock_ping(args,timeout):
+            if len(recorded)==1:
+                time.sleep(.15)
+                return SimpleNamespace(stdout="100% packet loss",returncode=1)
+            return SimpleNamespace(stdout="time=1.0 ms 0% packet loss",returncode=0)
+        def send(base,token,route,body,timeout):
+            recorded.append((body["samples"][0]["loss_pct"],time.monotonic()-start))
+            return {"accepted":1}
+        with patch.object(agent,"cmd",side_effect=mock_ping),patch.object(agent,"request",side_effect=send):
+            with self.assertRaises(Done):
+                agent.watch_aps("https://example.invalid","x",[ipaddress.ip_network("192.168.88.0/24")],targets,signal)
+        self.assertEqual([n for n,t in recorded],[0,100,0])
+        print("Simulated local reports",recorded)
     def test_allowlist(self):
         self.assertEqual(agent.resolve("192.168.88.1",[ipaddress.ip_network("192.168.88.0/24")]),"192.168.88.1")
         with self.assertRaises(ValueError):agent.resolve("127.0.0.1",[ipaddress.ip_network("127.0.0.0/24")])

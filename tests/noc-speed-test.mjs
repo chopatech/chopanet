@@ -27,12 +27,12 @@ const context={
   if(fail)return new Response(JSON.stringify({error:'Offline'}),{status:503});
   const url=new URL('https://test.invalid'+path),name=url.pathname.split('/').pop();
   if(name==='health')return Response.json({ok:true});
-  if(name==='start'){starts++;assert(url.searchParams.get('mode')==='auto');return Response.json({session:'signed-token'})}
+  if(name==='start'){starts++;assert(!url.searchParams.has('mode'));return Response.json({session:'signed-token'})}
   assert.equal(opts.headers['X-Chopa-Speed-Session'],'signed-token');
   if(name==='ping')return Response.json({ok:true});
   const size=Number(url.searchParams.get('bytes'));
-  if(name==='download'){assert.equal(size,131072);return new Response(new Uint8Array(size));}
-  assert.equal(size,65536);assert.equal(opts.body.size,size);return Response.json({bytes:size});
+  if(name==='download'){assert(size>=262144&&size<=16*1024*1024);return new Response(new Uint8Array(size));}
+  assert(size>=262144&&size<=8*1024*1024);assert.equal(opts.body.size,size);return Response.json({bytes:size});
  },
  Date:FakeDate,Intl,performance:{now:()=>{elapsed+=80;return elapsed}},crypto,Uint8Array,Blob,AbortController,AbortSignal,DOMException,Option:class{},atob,
  setTimeout:(f,ms)=>ms===250||ms===0?0:ms<=1000?setImmediate(()=>{elapsed+=ms;f()}):setTimeout(f,ms),clearTimeout,setInterval:(fn,ms)=>{timers.push({fn,ms});return timers.length},console
@@ -43,11 +43,10 @@ vm.runInContext(read('public/js/native-speed.js'),context);
 const speedTick=timers.at(-1).fn, summaryTick=timers.find(x=>x.ms===5000).fn;
 async function settle(){for(let i=0;i<100;i++){await new Promise(r=>setImmediate(r));if(!held)return;}throw Error('test did not settle');}
 await settle();
-await speedTick();await settle();
-assert.equal(starts,1);assert.equal(requestedLocks,1);
+assert.equal(starts,1,'starts without a click or an interval');assert.equal(requestedLocks,1);
 assert.equal(nodes['speed-phase'].textContent,'TEST COMPLETE');
 assert(Number(nodes['native-down'].textContent)>0);assert(Number(nodes['native-up'].textContent)>0);assert.equal(nodes['meter-unit'].textContent,'Mbps');
-const sample=JSON.parse(values.get('chopa-speed-last-v1:101:0'));assert.equal(sample.mode,'auto');
+const sample=JSON.parse(values.get('chopa-speed-last-v2:101:0'));assert.equal(sample.mode,'auto');
 assert.equal(nodes['meter-speed'].textContent,sample.download_mbps.toFixed(1));
 const rates=[0,10,25,50,100,200,300,500,1000];
 const r=Math.min(1000,sample.download_mbps),i=rates.findIndex(v=>v>=r);
@@ -59,25 +58,28 @@ assert.equal(nodes['availability'].textContent,'100%');assert(nodes['office-spee
 const originalDown=nodes['native-down'].textContent;now+=5000;rx=625000;tx=312500;summaryTick();await settle();
 assert.equal(nodes.down.textContent,'1');assert.equal(nodes.up.textContent,'0.5');
 assert.equal(nodes['native-down'].textContent,originalDown,'WAN counters must not overwrite speed tests');
-await speedTick();await settle();assert.equal(starts,2);
-nodes['live-toggle'].onclick();await settle();now+=6000;await speedTick();assert.equal(starts,2);
+await speedTick();await settle();assert.equal(starts,1);
+assert.match(nodes['live-next'].textContent,/sekunde 55$/);now+=54000;await speedTick();await settle();assert.equal(starts,1);
+assert.equal(nodes['native-down'].textContent,originalDown);
+assert.match(nodes['live-next'].textContent,/sekunde 1$/);now+=1000;await speedTick();await settle();assert.equal(starts,2);
+nodes['live-toggle'].onclick();await settle();now+=60000;await speedTick();assert.equal(starts,2);
 assert.equal(nodes['live-state'].textContent,'PAUSED');
 context.document.hidden=true;nodes['live-toggle'].onclick();await speedTick();assert.equal(starts,2);
 context.document.hidden=false;await speedTick();await settle();assert.equal(starts,3);
-now+=20000;fail=true;await speedTick();await settle();
+now+=80000;fail=true;await speedTick();await settle();
 assert.equal(nodes['native-down'].textContent,'—');
 assert.equal(nodes['native-up'].textContent,'—');
-assert.equal(nodes['speed-phase'].textContent,'STALE');
+assert.equal(nodes['speed-phase'].textContent,'TEST FAILED');
 assert.equal(styles['speed-dial']['--speed-arc'],'0deg');
 assert.equal(styles['speed-dial']['--needle-opacity'],'.22');
-assert.equal(nodes['live-state'].textContent,'NO RESPONSE');
+await speedTick();assert.equal(nodes['live-state'].textContent,'NO RESPONSE');
 assert.equal(starts,3);
 // Fresh completed sample shared from the Speed Test tab updates NOC dial immediately.
 // Check exact tick alignment at 300 Mbps and honest numeric readout above scale max.
 for(const [rate,arc] of [[300,195],[1300,260]]){
-  now+=1000;values.set('chopa-speed-last-v1:101:0',JSON.stringify({...sample,at:now,download_mbps:rate}));
-  for(const handler of events.storage||[])handler({key:'chopa-speed-last-v1:101:0'});
+  now+=1000;values.set('chopa-speed-last-v2:101:0',JSON.stringify({...sample,at:now,download_mbps:rate}));
+  for(const handler of events.storage||[])handler({key:'chopa-speed-last-v2:101:0'});
   assert.equal(nodes['meter-speed'].textContent,rate.toFixed(1));
   assert.equal(styles['speed-dial']['--speed-arc'],arc+'deg');
 }
-console.log('PASS: NOC uses native 10-second auto speed, real bounded uploads/downloads, distinct WAN metrics, router availability, office data, pause, hidden-page protection, and account-scoped cross-tab cache.');
+console.log('PASS: NOC uses automatic full speed tests every minute, real bounded uploads/downloads, distinct WAN metrics, router availability, office data, pause, hidden-page protection, and account-scoped cross-tab cache.');

@@ -33,34 +33,134 @@ await ok('/suite/router/1/settings','PUT',{name:'Router test',host:'router.test'
 const mocks={
  '/rest/ip/hotspot/active':[{'user':'SECRET-VOUCHER','address':'192.168.88.10','mac-address':'AA:11:22:33:44:55'}],
  '/rest/ppp/active':[{name:'SECRET-PPP',service:'pppoe',address:'192.168.88.11','caller-id':'AA:11:22:33:44:66'},{name:'VPN-ADMIN',service:'sstp','caller-id':'AA:11:22:33:44:99'}],
- '/rest/ip/dhcp-server/lease':[{status:'bound',address:'192.168.88.10','mac-address':'aa:11:22:33:44:55'},{status:'bound',address:'192.168.88.12','mac-address':'AA:11:22:33:44:77'},{status:'waiting',address:'192.168.88.13','mac-address':'AA:11:22:33:44:88'}]};
+ '/rest/ip/dhcp-server/lease':[{status:'bound',address:'192.168.88.10','mac-address':'aa:11:22:33:44:55','host-name':'Galaxy-A54'},{status:'bound',address:'192.168.88.12','mac-address':'AA:11:22:33:44:77','host-name':'DESKTOP-QW'},{status:'waiting',address:'192.168.88.13','mac-address':'AA:11:22:33:44:88'}]};
 let broken=false;
 globalThis.fetch=async(url,opts)=>{const u=new URL(url);assert.equal(u.hostname,'router.test');assert.equal(opts.method,'GET');if(broken&&u.pathname.includes('/ppp/'))return new Response('unavailable',{status:500});return Response.json(mocks[u.pathname]||[]);};
 await denied(401,'/network-map','GET',undefined,0);
 await denied(403,'/network-map','GET',undefined,3);
 await denied(404,'/network-map?router=2');
-await denied(400,'/network-map/config','PUT',{browser_key:'invalid',map_id:'id'});
-await denied(400,'/network-map/config','PUT',{browser_key:'AIzaABCDEFGHIJK0123456789',map_id:''});
-await denied(403,'/network-map/config','PUT',{browser_key:'',map_id:''},4);
-await ok('/network-map/config','PUT',{browser_key:'AIzaABCDEFGHIJK0123456789',map_id:'test_map_id'});
-await denied(400,'/network-map/location','PUT',{entity_type:'device',entity_id:7,lat:-100,lng:39,site_name:'AP'});
-await denied(404,'/network-map/location','PUT',{entity_type:'device',entity_id:9,lat:-6.8,lng:39,site_name:'AP'});
-await ok('/network-map/location','PUT',{entity_type:'device',entity_id:7,lat:-6.8,lng:39,site_name:'Site A',coverage_m:150});
-await ok('/network-map/location','PUT',{entity_type:'router',entity_id:1,lat:-6.81,lng:39.05,site_name:'Core'});
-let d=await ok('/network-map');assert.equal(d.devices.length,3);assert.equal(d.clients.length,3);assert.equal(d.clients.filter(c=>c.activity==='active').length,2);assert.equal(d.clients.filter(c=>c.activity==='lease').length,1);assert.equal(d.config.map_id,'test_map_id');assert.equal(d.partial,false);
+db.exec('DROP TABLE topology_identity; DROP TABLE topology_links; DROP TABLE map_client_sites');
+await ok('/network-map');
+const link={device_id:7,parent_type:'device',parent_id:8};
+await denied(403,'/network-map/link','PUT',link,4);
+await denied(404,'/network-map/link','PUT',{...link,parent_id:9});
+await ok('/network-map/link','PUT',link);
+await denied(409,'/network-map/link','PUT',{...link,device_id:8,parent_id:7});
+await denied(409,'/network-map/link','PUT',{...link,parent_id:7});
+await ok('/network-map/link','PUT',{device_id:8,parent_type:'router',parent_id:1});
+let d=await ok('/network-map');assert.equal(d.devices.length,3);assert.equal(d.clients.length,3);assert.equal(d.clients.filter(c=>c.activity==='active').length,2);assert.equal(d.clients.filter(c=>c.activity==='lease').length,1);assert(!d.config);assert.equal(d.devices.find(x=>x.id===7).parent,'device:8');assert.equal(d.partial,false);
 const raw=JSON.stringify(d);for(const v of ['SECRET-VOUCHER','SECRET-PPP','AA:11:22:33:44:55','192.168.88.10','VPN-ADMIN','Private AP','Private router'])assert(!raw.includes(v),v);
 const c=d.clients.find(c=>c.kind==='hotspot');assert.match(c.client_key,/^[a-f0-9]{64}$/);
+assert.equal(c.label,'Galaxy-A54');assert.equal(c.category,'phone');
+assert.equal(d.clients.find(x=>x.kind==='dhcp').category,'computer');
+assert.equal(d.clients.find(x=>x.kind==='pppoe').category,'unknown');
+const path='/network-map/identity',info={router_id:1,client_key:c.client_key,alias:'Ofisi',category:'computer'};
+await denied(403,path,'PUT',info,4);
+await denied(404,path,'PUT',{...info,router_id:2});
+await denied(400,path,'PUT',{...info,category:'fake'});
+await ok(path,'PUT',info);
+const saved=(await ok('/network-map')).clients.find(x=>x.client_key===c.client_key);
+assert.equal(saved.label,'Ofisi');assert.equal(saved.category,'computer');
+await ok(path,'PUT',{...info,alias:'',category:'auto'});
+assert.equal((await ok('/network-map')).clients.find(x=>x.client_key===c.client_key).label,'Galaxy-A54');
+console.log('PASS: names, classification, role checks, override and reset');
 const body={router_id:1,client_key:c.client_key,device_id:7,confirm:true};
 await denied(403,'/network-map/assign','PUT',body,4);
 await denied(404,'/network-map/assign','PUT',{...body,device_id:9});
-await denied(409,'/network-map/assign','PUT',{...body,device_id:8});
+
 await denied(400,'/network-map/assign','PUT',{...body,confirm:false});
 await denied(409,'/network-map/assign','PUT',{...body,client_key:'0'.repeat(64)});
 await ok('/network-map/assign','PUT',body);
 d=await ok('/network-map?router=1');assert.equal(d.devices.find(v=>v.type==='device'&&v.id===7).active_clients,1);assert.equal(d.clients.find(v=>v.client_key===c.client_key).assigned_site.name,'AP 1');
 assert.equal((await ok('/network-map','GET',undefined,4)).can_edit,false);
 broken=true;d=await ok('/network-map');assert.equal(d.partial,true);assert.equal(d.errors[0].service,'pppoe');
-await ok('/network-map/location','PUT',{entity_type:'device',entity_id:7,remove:true});d=await ok('/network-map');assert.equal(d.clients.find(v=>v.client_key===c.client_key).assigned_site.mapped,false);
 await ok('/network-map/assign','PUT',{...body,device_id:null});
 assert.equal((await ok('/network-map')).clients.find(v=>v.client_key===c.client_key).assigned_site,null);
-console.log('Network map tests passed: permissions, tenant isolation, coordinates, masked client data, dedup, PPPoE-only, failure and assignments.');
+console.log('Network map tests passed: permissions, tenant isolation, topology links and loops, masked client data, dedup, PPPoE-only, failure and assignments.');
+const infra=await ok('/network-map/infrastructure');
+assert(!infra.clients);assert.equal(infra.devices.length,2);
+assert.equal(infra.devices.find(d=>d.kind==='ap').via,true);
+assert.equal(infra.devices.find(d=>d.kind==='ap').parent,'router:1');
+await denied(403,'/network-map/infrastructure','GET',undefined,3);
+await denied(404,'/network-map/health/2');
+globalThis.fetch=async()=>Response.json({uptime:'1d'});
+assert.equal((await ok('/network-map/health/1')).status,'online');
+globalThis.fetch=async()=>{throw new Error('network timeout')};
+assert.equal((await ok('/network-map/health/1')).status,'offline');
+globalThis.fetch=async()=>new Response('Denied',{status:403});
+assert.equal((await ok('/network-map/health/1')).status,'unknown');
+console.log('PASS: AP uplink via hidden OLT, RouterOS up, timeout, denied and tenant boundaries');
+await denied(404,'/network-map/discover/2');
+await denied(403,'/network-map/discover/1','GET',undefined,3);
+const samples=[
+ {identity:'RAP6262-G',address:'10.0.0.2'},
+ {identity:'Kituo',address4:'10.0.0.3','system-caps-enabled':'bridge,wlan-ap'},
+ {identity:'Android-AP',address:'10.0.0.4'}
+];
+const leases=[
+ ...mocks['/rest/ip/dhcp-server/lease'],
+ {status:'bound','host-name':'EAP650-Outdoor',address:'10.0.0.2'},
+ {status:'bound',comment:'AP-Mfipa',address:'10.0.0.5'},
+ {status:'bound','host-name':'GWN7600LR',address:'10.0.0.6'},
+ {status:'waiting','host-name':'AP-Offline',address:'10.0.0.7'},
+ {status:'bound','host-name':'iPhone-AP',address:'10.0.0.8'}
+];
+globalThis.fetch=async(url,opts)=>{assert.equal(opts.method,'GET');return Response.json(url.includes('neighbor')?samples:leases)};
+const scan=await ok('/network-map/discover/1');
+assert.deepEqual(scan.aps.map(x=>x.name),['RAP6262-G','Kituo','AP-Mfipa','GWN7600LR']);
+assert.equal(scan.aps[0].ip,'10.0.0.2');
+assert(!(await ok('/network-map/discover/1','GET',undefined,4)).aps.some(a=>a.ip));
+db.exec("UPDATE ops_devices SET host='10.0.0.2' WHERE id=7");
+assert.equal((await ok('/network-map/discover/1')).aps[0].registered,7);
+globalThis.fetch=async url=>url.includes('neighbor')?new Response('',{status:403}):Response.json(leases);
+assert.deepEqual((await ok('/network-map/discover/1')).warnings,['Neighbors']);
+console.log('PASS: router discovery, isolation, deduplication, client filtering, permissions');
+await denied(404,'/network-map/ports/2');
+await denied(403,'/network-map/ports/1','GET',undefined,3);
+const port={type:'ether',comment:'AP:10.0.0.5 AP-Mfipa',running:'true'};
+globalThis.fetch=async url=>Response.json(url.includes('/interface?')?[port,{type:'bridge',comment:'AP:10.0.0.8 BAD'},{type:'ether',comment:'uplink'}]:url.includes('lease')?leases:[]);
+const result=await ok('/network-map/discover/1');
+const physical=result.aps.filter(a=>a.name==='AP-Mfipa');
+assert.equal(physical.length,1);assert.equal(physical[0].port,'online');
+port.running='false';
+assert.deepEqual((await ok('/network-map/ports/1')).states,{[physical[0].id]:'offline'});
+assert.equal((await ok('/network-map/discover/1')).aps.find(a=>a.name==='AP-Mfipa').port,'offline');
+port.running=true;
+assert.equal((await ok('/network-map/ports/1')).states[physical[0].id],'online');
+console.log('PASS: only dedicated Ethernet, DHCP deduplication, down/up, tenant permissions');
+const historyAP=async()=> (await ok('/network-map/infrastructure')).devices.find(d=>d.kind==='ap'&&d.id===7);
+db.exec("UPDATE ops_devices SET status='online',sampled_at=12345 WHERE id=7;UPDATE ops_devices SET status='offline' WHERE id=7;DELETE FROM ops_samples");
+assert((await historyAP()).confirmed);
+const hide={device_id:7,hidden:true};
+await denied(403,'/network-map/visibility','PUT',hide,4);
+await denied(404,'/network-map/visibility','PUT',hide,2);
+await ok('/network-map/visibility','PUT',hide);
+db.exec("UPDATE ops_devices SET status='online' WHERE id=7");
+assert((await historyAP()).hidden);
+await ok('/network-map/visibility','PUT',{...hide,hidden:false});
+assert(!(await historyAP()).hidden);
+db.exec("UPDATE ops_devices SET host='other-ap.test',status='unknown',sampled_at=NULL WHERE id=7");
+assert(!(await historyAP()).confirmed);
+console.log('PASS: persistent AP history, tenant and role checks, hide, restore, host reassignment');
+const checkPath='/network-map/check-aps';
+db.exec("UPDATE ops_devices SET host='192.168.88.45',status='unknown',sampled_at=NULL WHERE id=7");
+let pingCalls=0;
+globalThis.fetch=async (url,options)=>{
+ pingCalls++;
+ assert.equal(new URL(url).pathname,'/rest/ping');
+ assert.equal(options.method,'POST');
+ assert.deepEqual(JSON.parse(options.body),{address:'192.168.88.45',count:'2',interval:'300ms'});
+ return Response.json([{host:'192.168.88.45',time:'620us',received:'1',sent:'1'},{host:'192.168.88.45',time:'426us',received:'2',sent:'2'}]);
+};
+const runCheck=async()=> (await ok(checkPath,'POST',{ids:[7,8,9],address:'1.2.3.4'})).results;
+await denied(403,checkPath,'POST',{ids:[7]},3);
+await denied(400,checkPath,'POST',{ids:['192.168.88.45']});
+assert.deepEqual((await runCheck()).map(x=>x.status),['online']);
+assert.equal(pingCalls,1);assert((await historyAP()).confirmed);
+globalThis.fetch=async()=>Response.json([{sent:'2',received:'0',status:'timeout'}]);
+assert.equal((await runCheck())[0].status,'offline');assert((await historyAP()).confirmed);
+globalThis.fetch=async()=>new Response('Denied',{status:403});
+assert.match((await runCheck())[0].reason,/ruhusa/);
+db.exec("UPDATE ops_devices SET host='8.8.8.8' WHERE id=7");
+assert.match((await runCheck())[0].reason,/IPv4/);
+console.log('PASS: registered-only MikroTik verification, persistent confirmation, timeout, denied and address scope');

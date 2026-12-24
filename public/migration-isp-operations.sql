@@ -32,6 +32,12 @@ CREATE TABLE IF NOT EXISTS ops_tickets (
  tech_id INTEGER, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  notes TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'office', ip_hash TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS ops_ticket_reads (
+ org_id INTEGER NOT NULL, user_id INTEGER NOT NULL, ticket_id INTEGER NOT NULL,
+ PRIMARY KEY(org_id,user_id,ticket_id),
+ FOREIGN KEY(ticket_id) REFERENCES ops_tickets(id) ON DELETE CASCADE,
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS ops_tickets_org ON ops_tickets(org_id, status, id);
 CREATE INDEX IF NOT EXISTS ops_tickets_rate ON ops_tickets(org_id,created_at,phone,ip_hash);
 CREATE TABLE IF NOT EXISTS ops_stock (

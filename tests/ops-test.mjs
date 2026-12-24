@@ -43,7 +43,22 @@ let o=await ok('/ops/overview');assert.equal(o.officeSpeed.download_mbps,245);as
 assert.equal((await ok('/ops/overview','GET',undefined,2)).devices.length,0);
 await ok('/ops/technicians','POST',{name:'Fundi test',phone:'0712345678',area:'Kibaha'});
 const ticket=await ok('/ops/support/1','POST',{customer:'Test customer',phone:'0712345678',subject:'Slow',body:'Connection slow'},0,null,{'CF-Connecting-IP':'192.0.2.1'});assert(ticket.reference.startsWith('SUP-'));
+db.exec('DROP TABLE ops_ticket_reads'); // Existing deployment
+const unreadCount=async (user=1)=>(await ok('/notifications','GET',undefined,user)).find(x=>x.go==='support')?.count||0;
+assert.equal(await unreadCount(),1);
+assert.equal(await unreadCount(2),0);
 const tickets=await ok('/ops/tickets');assert.equal(tickets.length,1);
+assert.equal(tickets[0].unread,1);
+const readPath='/ops/tickets/'+tickets[0].id+'/read';
+await denied(404,readPath,'POST',{},2);
+await denied(401,readPath,'POST',{},0);
+await ok(readPath,'POST',{});
+await ok(readPath,'POST',{});
+assert.equal(await unreadCount(),0);
+assert.equal(await unreadCount(3),1);
+assert.equal((await ok('/ops/tickets'))[0].status,'open');
+assert.equal((await ok('/ops/tickets'))[0].unread,0);
+
 await ok('/ops/tickets/'+tickets[0].id,'PUT',{status:'in_progress',priority:'urgent',tech_id:1,notes:'Visit planned'});
 await denied(400,'/ops/tickets/'+tickets[0].id,'PUT',{status:'in_progress',priority:'urgent',tech_id:999});
 assert.equal((await ok('/ops/tickets','GET',undefined,2)).length,0);
@@ -132,3 +147,38 @@ try{
 }finally{Date.now=realNow;}
 assert.equal((await ok('/ops/speed-history','GET',undefined,2)).length,0);
 console.log('PASS: live health auth, automatic mode limits, office token isolation and quota, tenant-scoped speed history.');
+const messages=[];
+const {TopologyLive}=await import('../src/worker.js');
+const hub=new TopologyLive({getWebSockets:()=>[{send:m=>messages.push(m)}]});
+env.TOPOLOGY_LIVE={idFromName:name=>name,get:name=>{assert.equal(name,'org-1');return {fetch:(url,opts)=>hub.fetch(new Request(url,opts))}}};
+await ok('/ops/devices','POST',{name:'Wifi',kind:'ap',host:'192.168.88.20',snmp:false});
+const access=db.prepare("SELECT id FROM ops_devices WHERE name='Wifi'").get();
+for(const loss_pct of [0,100,0]){
+ await ok('/ops/agent/report','POST',{samples:[{id:access.id,loss_pct}]},0,token);
+ const snapshot=await ok('/network-map/infrastructure');
+ assert(snapshot.devices.every(d=>['ap','router'].includes(d.kind)));
+ assert.equal(snapshot.devices.find(d=>d.kind==='ap').status,loss_pct?'offline':'online');
+ assert(!snapshot.clients);
+}
+assert.equal(messages.shift(),'changed');
+assert.deepEqual(messages.map(m=>JSON.parse(m).status),['online','offline','online']);
+const apHook='/ops/agent/ap-link';
+await denied(401,apHook,'POST',{id:access.id,state:'connected'},0);
+await denied(404,apHook,'POST',{id:1,state:'connected'},0,token);
+await denied(400,apHook,'POST',{id:access.id,state:'other'},0,token);
+for(const state of ['disconnected','connected']){
+ const r=await ok(apHook,'POST',{id:access.id,state},0,token);
+ const msg=JSON.parse(messages.at(-1));
+ assert.equal(msg.id,access.id);assert.equal(msg.status,state==='connected'?'online':'offline');assert.equal(msg.status,r.status);
+}
+assert.equal((await worker.fetch(new Request('https://test.invalid/api/network-map/live',{headers:{Upgrade:'websocket',Origin:'https://untrusted.invalid'}}),env,{})).status,403);
+console.log('PASS: organization-scoped push, immediate loss and recovery, isolated roster');
+
+const join={host:'192.168.88.201',name:'AP new',state:'connected'};
+await denied(404,apHook,'POST',join,0,token);
+env.AP_JOIN_NETWORKS='1@192.168.88.0/24';
+await denied(404,apHook,'POST',{...join,host:'192.168.89.1'},0,token);
+const joined=await ok(apHook,'POST',join,0,token);
+assert.equal((await ok(apHook,'POST',join,0,token)).id,joined.id);
+assert.equal((await ok('/network-map/infrastructure')).devices.find(x=>x.id===joined.id&&x.kind==='ap').status,'online');
+console.log('PASS: optional AP enrollment on approved LAN, deduplication');

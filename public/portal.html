@@ -23,7 +23,7 @@ body{min-height:100vh;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Aria
 .pk:active{transform:scale(.97)}
 .pk.on{outline:3px solid #f5c518;outline-offset:1px;box-shadow:0 0 0 4px rgba(245,197,24,.28),0 4px 10px rgba(10,42,115,.4)}
 .pk .n{font-size:30px;font-weight:800;line-height:1}
-.pk .u{font-size:13px;font-weight:400;opacity:.95;margin-top:4px}
+.pk .u{font-size:13px;font-weight:400;opacity:.95;margin-bottom:4px}
 .pk .nm{font-size:12.5px;font-weight:700;margin:8px 0 10px;line-height:1.2;padding:0 4px;word-break:break-word}
 .pill{background:linear-gradient(180deg,#ffd63a,#f5b800);color:#0b2a6f;border-radius:20px;padding:4px 11px;font-weight:800;font-size:14.5px;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.25)}
 .pill small{font-size:10.5px;font-weight:800;margin-right:3px}
@@ -63,7 +63,8 @@ body{min-height:100vh;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Aria
   </div>
   <div class="bd">
     <h2 class="ttl"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2a62d9" stroke-width="2.6" stroke-linecap="round"><path d="M2.5 9a14 14 0 0 1 19 0M5.7 12.4a9.5 9.5 0 0 1 12.6 0M8.9 15.7a5 5 0 0 1 6.2 0"/><circle cx="12" cy="19.2" r="1.2" fill="#2a62d9" stroke="none"/></svg>Chagua Kifurushi Chako</h2>
-    <div class="grid" id="list"></div><div id="manualInfo" class="manual-info" hidden></div>
+    <div class="grid" id="list" aria-live="polite"></div>
+    <div id="loadError" hidden style="text-align:center;color:#922"><p id="loadReason" role="alert"></p><button type="button" class="lnk" id="retry">Jaribu tena</button></div><div id="manualInfo" class="manual-info" hidden></div>
     <div class="or">AU</div>
     <div class="box">
       <form id="f" autocomplete="off">
@@ -76,7 +77,7 @@ body{min-height:100vh;font-family:Roboto,"Segoe UI",system-ui,-apple-system,Aria
       <div class="done" id="done" hidden><b>Malipo yamepokelewa!</b><div><span class="code" id="code"></span></div><p style="margin:0;font-size:13px;color:#4b5f8a" id="dn">Tumia vocha hii kuunganisha.</p><button class="go" id="conn" type="button" hidden>Unganisha sasa</button></div>
     </div>
   </div>
-  <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:14px;padding:14px;background:#f6f9ff"><a id="opsSupport" class="lnk" href="support.html" style="font-size:13px">Msaada kwa wateja</a><a id="opsSpeed" class="lnk" hidden target="_blank" rel="noopener noreferrer" style="font-size:13px">Speed Test ↗</a></div><div class="ft">Chopanet WiFi Billing</div>
+  <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:14px;padding:14px;background:#f6f9ff"><a id="opsSupport" class="lnk" href="support.html" style="font-size:13px">Msaada kwa wateja</a><a id="opsPhone" class="lnk" href="tel:0701821200" style="font-size:13px">0701821200</a></div><div class="ft">Chopanet WiFi Billing</div>
 </div>
 <script src="js/api.js"></script>
 <script>
@@ -130,7 +131,25 @@ function setMode() {
   document.querySelectorAll(".pk").forEach(b => b.classList.toggle("on", +b.dataset.id === pk));
 }
 
-Api.pub.get("/pay/packages/" + rid + "?pv=20261208-3&_=" + Date.now()).then(d => {
+async function loadPackages() {
+  $("loadError").hidden = true;
+  $("list").textContent = "Inapakia vifurushi…";
+  try {
+    if (!Number.isSafeInteger(rid) || rid < 1) throw new Error("Missing router");
+    const data = await Api.pub.get("/pay/packages/" + rid + "?_=" + Date.now());
+    if (!Array.isArray(data.packages)) throw new Error("Invalid response");
+    renderPackages(data);
+  } catch (error) {
+    $("list").textContent = "";
+    $("loadReason").textContent = error.message === "Missing router"
+      ? "Kiungo hakina namba sahihi ya hotspot. Unganisha tena kwenye WiFi."
+      : error.message === "Unknown hotspot"
+      ? "Hotspot namba " + rid + " haijasajiliwa. Wasiliana na mhudumu."
+      : "Imeshindikana kupakia vifurushi. Jaribu tena au tumia vocha.";
+    $("loadError").hidden = false;
+  }
+}
+function renderPackages(d) {
   pkgs = Array.isArray(d.packages) ? d.packages.filter(p=>d.gateway_enabled!==false||p.price===0) : [];
   if(d.color||d.secondary||d.template==='tiles')document.body.classList.add('custom-theme');
   for(const [key,v] of [['--portal-primary',d.color],['--portal-secondary',d.secondary]])if(/^#[0-9a-f]{6}$/i.test(v||''))document.body.style.setProperty(key,v);
@@ -142,10 +161,12 @@ Api.pub.get("/pay/packages/" + rid + "?pv=20261208-3&_=" + Date.now()).then(d =>
   if(d.manual_info&&d.pay_number){$('manualInfo').hidden=false;$('manualInfo').textContent='Malipo ya mkono — wasiliana na ofisi kwa uthibitisho. Haitoi vocha moja kwa moja.\n'+d.pay_number+' · '+d.pay_name+'\n'+d.pay_note;}
    $("brand").textContent = d.brand || d.hotspot; document.title = d.brand || d.hotspot; if (d.welcome) $("sub").textContent = d.welcome;
   $("list").innerHTML = pkgs.map(p => { const [n, u] = dur(p.duration_minutes);
-    return `<button class="pk" type="button" data-id="${p.id}"><span><div class="n">${n}</div><div class="u">${u}</div></span><div class="nm">${esc(p.name)}</div><span class="pill">${p.price === 0 ? "FREE" : `<small>TZS</small>${p.price.toLocaleString()}`}</span></button>`; }).join("")
+    return `<button class="pk" type="button" data-id="${p.id}"><span class="muda-v23" style="display:flex;flex-direction:column"><span class="u">${u}</span><span class="n">${n}</span></span><div class="nm">${esc(p.name)}</div><span class="pill">${p.price === 0 ? "FREE" : `<small>TZS</small>${p.price.toLocaleString()}`}</span></button>`; }).join("")
     || '<p style="grid-column:1/-1;text-align:center;color:#4b5f8a">Hakuna vifurushi kwa sasa.</p>';
   document.querySelectorAll(".pk").forEach(b => b.onclick = () => { pk = pk === +b.dataset.id ? null : +b.dataset.id; msg(""); $("in").value = ""; setMode(); if (pk) $("in").focus(); });
-}).catch(() => msg("Hotspot haijapatikana. Wasiliana na mhudumu."));
+}
+$("retry").onclick = loadPackages;
+loadPackages();
 if (merr && !/^\s*$/.test(merr) && !/\$\(/.test(merr)) msg(merr);
 
 $("f").onsubmit = async (e) => {
@@ -188,5 +209,5 @@ function finish(code, phone) {
   else $("dn").textContent = "Hifadhi vocha hii, kisha iweke kwenye ukurasa wa kuunganisha WiFi.";
 }
 
-if (Number.isInteger(rid)&&rid>0){document.getElementById('opsSupport').href='support.html'+location.search;Api.pub.get('/ops/portal/'+rid).then(c=>{if(c.speed_url){const u=new URL(c.speed_url);if(u.protocol==='https:'){const a=document.getElementById('opsSpeed');a.href=u.href;a.hidden=false;}}}).catch(()=>{});}
+if (Number.isInteger(rid)&&rid>0){document.getElementById('opsSupport').href='support.html'+location.search;}
 </script></body></html>

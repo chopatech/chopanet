@@ -58,9 +58,10 @@ def parse_ping(stdout):
     jitter=round(sum(abs(b-a) for a,b in zip(rtts,rtts[1:]))/(len(rtts)-1),3) if len(rtts)>1 else None
     return avg,jitter,float(loss.group(1))
 
-def ping(ip):
+def ping(ip, fast=False):
     try:
-        r=cmd(["ping","-n","-c","5","-i","0.3","-W","1","-w","8",ip],timeout=10)
+        args=["ping","-n","-c","3" if fast else "5","-i","0.25" if fast else "0.3","-W","1","-w","2" if fast else "8",ip]
+        r=cmd(args,timeout=3 if fast else 10)
         avg,jitter,loss=parse_ping(r.stdout)
         if loss is None:return avg,jitter,loss,"ICMP unavailable (check ping permission/tool)"
         return avg,jitter,loss,""
@@ -89,7 +90,11 @@ def probe(target, allowed):
     row={"id":target["id"],"ping_ms":None,"jitter_ms":None,"loss_pct":None,"snmp_state":"disabled","sysname":"","uptime":"","note":""}
     try: ip=resolve(target["host"],allowed)
     except (ValueError,OSError):row["note"]="Target not resolvable/allowed";row["snmp_state"]="unknown" if target.get("snmp") else "disabled";return row
-    row["ping_ms"],row["jitter_ms"],row["loss_pct"],row["note"]=ping(ip)
+    fast=target.get("kind") in ("router","ap")
+    row["ping_ms"],row["jitter_ms"],row["loss_pct"],row["note"]=ping(ip,fast)
+    if fast and row["loss_pct"]==100:
+        if target.get("snmp"):row["snmp_state"]="unknown"
+        return row
     if target.get("snmp"):
         row["snmp_state"],row["sysname"],row["uptime"],note=snmp(ip)
         row["note"]="; ".join(filter(None,[row["note"],note]))[:200]
@@ -187,6 +192,110 @@ def speed_loop(base,token,interval,mode,server_file):
         remaining=interval-(time.monotonic()-start)
         if remaining>0:time.sleep(remaining)
 
+def watch_infrastructure(base,token,allowed,get_targets):
+    # Keep slow non-AP probes out of the path for urgent reports.
+    last={}
+    def deliver(batch):
+        result=request(base,token,"/api/ops/agent/report",{"samples":batch},timeout=5)
+        if result.get("accepted")==len(batch):
+            for row in batch:
+                last[row["id"]]=(condition(row),time.monotonic())
+    def condition(row):
+        loss=row["loss_pct"]
+        return ("unknown" if loss is None else "offline" if loss==100 else "online",row["snmp_state"])
+    with cf.ThreadPoolExecutor(max_workers=16) as pool, cf.ThreadPoolExecutor(max_workers=4) as reports:
+        while True:
+            start=time.monotonic()
+            targets=get_targets()
+            pending=[]
+            routine=[]
+            for future in cf.as_completed([pool.submit(probe,t,allowed) for t in targets]):
+                try: row=future.result()
+                except Exception as exc:
+                    print("AP/router probe failed:",type(exc).__name__,flush=True)
+                    continue
+                previous,at=last.get(row["id"],(None,0))
+                if condition(row)!=previous and (previous or row["loss_pct"]==100):
+                    pending.append(reports.submit(deliver,[row]))
+                elif not previous or start-at>=8:
+                    routine.append(row)
+            for i in range(0,len(routine),8):
+                pending.append(reports.submit(deliver,routine[i:i+8]))
+            for task in pending:
+                try: task.result()
+                except Exception as exc:print("AP/router report failed:",type(exc).__name__,flush=True)
+            time.sleep(max(.1,2-(time.monotonic()-start)))
+
+def ap_ping(target,allowed):
+    """A lost first packet requires a second check before reporting an outage."""
+    result={"id":target["id"],"host":target["host"],"loss_pct":None,"ping_ms":None,"note":""}
+    try:
+        ip=resolve(target["host"],allowed)
+        for attempt in range(2):
+            reply=cmd(["ping","-n","-c","1","-W","0.15",ip],timeout=.4)
+            avg,_,loss=parse_ping(reply.stdout)
+            if loss is None or reply.returncode not in (0,1):
+                result["note"]="ICMP unavailable; check iputils and ping permissions"
+                return result
+            if loss<100:
+                result.update(ping_ms=avg,loss_pct=attempt*50)
+                return result
+        result["loss_pct"]=100
+    except (ValueError,OSError,subprocess.TimeoutExpired):
+        result["note"]="Check target, allowlist and ping tool"
+    return result
+
+def watch_aps(base,token,allowed,get_targets,changed):
+    # One outstanding ping and one ordered delivery per AP. SNMP never holds up ICMP.
+    states={}
+    with cf.ThreadPoolExecutor(max_workers=24) as probes, cf.ThreadPoolExecutor(max_workers=8) as sends, cf.ThreadPoolExecutor(max_workers=4) as management:
+        while True:
+            now=time.monotonic()
+            targets={t["id"]:t for t in get_targets() if t.get("kind")=="ap"}
+            for key in list(states):
+                if key not in targets: del states[key]
+            for key,target in targets.items():
+                try:
+                    ident=(target["host"],target.get("snmp"))
+                    if key not in states or states[key]["ident"]!=ident:
+                        states[key]={"ident":ident,"next":0,"sent":0,"last":None,"queue":[],"snmp_at":0,"stats":{}}
+                    s=states[key]
+                    if s.get("delivery") and s["delivery"].done():
+                        delivery=s.pop("delivery")
+                        if delivery.exception():
+                            s["retry"]=now+1
+                            s["sent"]=0
+                            if not s["queue"]:s["last"]=None
+                            print("AP report failed; retrying",flush=True)
+                        response={} if delivery.exception() else delivery.result()
+                        if response.get("accepted"):
+                            s["sent"]=now
+                    if s.get("snmp") and s["snmp"].done():
+                        state,name,uptime,note=s.pop("snmp").result()
+                        s["stats"]=dict(snmp_state=state,sysname=name,uptime=uptime,note=note)
+                    if s.get("test") and s["test"].done():
+                        row=s.pop("test").result()
+                        state="unknown" if row["loss_pct"] is None else "offline" if row["loss_pct"]==100 else "online"
+                        if state=="online" and target.get("snmp") and now>=s["snmp_at"] and not s.get("snmp"):
+                            s["snmp"]=management.submit(snmp,resolve(target["host"],allowed))
+                            s["snmp_at"]=now+8
+                        if state=="online":row.update(s["stats"])
+                        if state!=s["last"] or (not s["queue"] and not s.get("delivery") and now-s["sent"]>=8):
+                            s["queue"].append(row)
+                            s["queue"]=s["queue"][-4:]
+                            s["last"]=state
+                    if s["queue"] and not s.get("delivery") and now>=s.get("retry",0):
+                        row=s["queue"].pop(0)
+                        s["delivery"]=sends.submit(request,base,token,"/api/ops/agent/report",{"samples":[row]},3)
+                    if now>=s["next"] and not s.get("test"):
+                        s["test"]=probes.submit(ap_ping,target,allowed)
+                        s["next"]=now+.4
+                except Exception as exc:
+                    states.pop(key,None)
+                    print("AP check failed:",type(exc).__name__,flush=True)
+            changed.wait(.025 if targets else .5)
+            changed.clear()
+
 def main():
     env_file(os.path.join(os.path.dirname(__file__),".env"))
     base=os.environ.get("CHOPANET_URL","").rstrip("/")
@@ -208,10 +317,21 @@ def main():
     if speed_interval>=minimum:
         threading.Thread(target=speed_loop,args=(base,token,speed_interval,speed_mode,speed_file),daemon=True).start()
     elif speed_interval!=0:print("Speed test off: interval must be >=",minimum,flush=True)
+    priority=[]
+    changed=threading.Event()
+    refreshed=0
+    def current_targets():
+        return priority if time.monotonic()-refreshed<60 else []
+    threading.Thread(target=watch_aps,args=(base,token,allowed,current_targets,changed),daemon=True).start()
+    threading.Thread(target=watch_infrastructure,args=(base,token,allowed,lambda:[t for t in current_targets() if t.get("kind")=="router"]),daemon=True).start()
     while True:
         start=time.monotonic()
         try:
             targets=request(base,token,"/api/ops/agent/targets").get("devices",[])[:200]
+            priority=[t for t in targets if t.get("kind") in ("ap","router")]
+            refreshed=time.monotonic()
+            changed.set()
+            targets=[t for t in targets if t.get("kind") not in ("ap","router")]
             sent=0
             with cf.ThreadPoolExecutor(max_workers=12) as pool:
                 futures=[pool.submit(probe,t,allowed) for t in targets]
@@ -224,6 +344,6 @@ def main():
             print(time.strftime("%Y-%m-%d %H:%M:%S"),"targets",len(targets),"accepted",sent,flush=True)
         except urllib.error.HTTPError as e:print("API HTTP status",e.code,"; check deployment/token",flush=True)
         except Exception as e:print("Monitoring cycle failed:",type(e).__name__,flush=True)
-        time.sleep(max(.25,interval-(time.monotonic()-start)))
+        time.sleep(max(.25,min(interval,30)-(time.monotonic()-start)))
 
 if __name__=="__main__":main()

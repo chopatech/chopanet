@@ -1,3 +1,4 @@
+import {notifyTopology} from './topology-live.js';
 // ChopaNet Operations: D1-backed office modules and local monitoring relay.
 // No SNMP/ICMP from the edge; probes run only on authorized LAN hosts via our agent.
 export function operations(H) {
@@ -48,26 +49,67 @@ async function configSet({env,user,body:b}){
 async function rotate({env,user}){await config(env,user.org);const token=hex(rand(32));await run(env,'UPDATE ops_config SET agent_hash=? WHERE org_id=?',await sha(token),user.org);return J({token});}
 async function agentAuth(req,env){const t=(req.headers.get('Authorization')||'').replace(/^Bearer /,'');if(!/^[a-f0-9]{64}$/.test(t))return null;return first(env,'SELECT org_id FROM ops_config WHERE agent_hash=?',await sha(t));}
 async function agentTargets({req,env}){const a=await agentAuth(req,env);if(!a)return E('Unauthorized agent',401);return J({devices:await all(env,'SELECT id,name,kind,host,snmp FROM ops_devices WHERE org_id=? AND active=1 ORDER BY id LIMIT 200',a.org_id)});}
-async function agentReport({req,env,body:b}){
+async function agentReport({req,env,body:b,ctx}){
  const a=await agentAuth(req,env);if(!a)return E('Unauthorized agent',401);
  if(!Array.isArray(b?.samples)||b.samples.length>8)return E('Invalid sample list');
  const now=Date.now();let count=0;
  for(const x of b.samples){
    if(!x||!Number.isInteger(x.id))continue;
    const d=await first(env,'SELECT * FROM ops_devices WHERE id=? AND org_id=? AND active=1',x.id,a.org_id);if(!d)continue;
-   if(d.sampled_at&&now-d.sampled_at<3000)continue; // prevent frequent duplicate reports
+
+   if(x.host!==undefined&&x.host!==d.host)continue;
    const ping=metric(x.ping_ms,60000),jitter=metric(x.jitter_ms,60000),loss=metric(x.loss_pct,100);
    const status=loss===null?'unknown':loss===100?'offline':'online',snmp=!d.snmp?'disabled':x.snmp_state==='ok'?'ok':x.snmp_state==='failed'?'failed':'unknown';
+   if(d.sampled_at&&now-d.sampled_at<3000&&status===d.status)continue;
    await env.DB.batch([
     env.DB.prepare('UPDATE ops_devices SET status=?,sampled_at=?,ping_ms=?,jitter_ms=?,loss_pct=?,snmp_state=?,sysname=?,uptime=?,note=? WHERE org_id=? AND id=?').bind(status,now,ping,jitter,loss,snmp,s(x.sysname,120),s(x.uptime,120),s(x.note,200),a.org_id,d.id),
     env.DB.prepare('INSERT INTO ops_samples(org_id,device_id,sampled_at,ping_ms,jitter_ms,loss_pct,snmp_state,status) SELECT ?,?,?,?,?,?,?,? WHERE ?=1 OR NOT EXISTS (SELECT 1 FROM ops_samples WHERE org_id=? AND device_id=? AND sampled_at>?)').bind(a.org_id,d.id,now,ping,jitter,loss,snmp,status,status!==d.status||snmp!==d.snmp_state?1:0,a.org_id,d.id,now-30000)
    ]);
+   if((d.kind==='ap'||d.kind==='router')&&(status!==d.status||!d.sampled_at||now-d.sampled_at>30000))ctx.waitUntil(notifyTopology(env,a.org_id,d.kind==='ap'?{id:d.id,status,at:now}:null));
    if(status==='offline'&&d.status!=='offline')await event(env,a.org_id,'device-down:'+d.id+':'+now,'device','Network alert: '+d.name+' failed ICMP probe.');
    if(status==='online'&&(d.status==='offline'||(d.sampled_at&&now-d.sampled_at>180000)))await event(env,a.org_id,'device-up:'+d.id+':'+now,'device',d.name+' recovered (ICMP).');
    if(snmp==='failed'&&d.snmp_state!=='failed')await event(env,a.org_id,'snmp:'+d.id+':'+now,'snmp','SNMP unavailable: '+d.name);
    count++;
  }
  return J({accepted:count,received_at:utc()});
+}
+// Optional link-state input for a trusted switch/controller adapter.
+async function apLink({req,env,body:b,ctx}){
+ const a=await agentAuth(req,env);if(!a)return E('Unauthorized agent',401);
+ if(!['connected','disconnected'].includes(b?.state))return E('Invalid AP event');
+ let id=b.id;
+ if(id==null&&typeof b.host==='string'){
+   const host=b.host.trim();
+   if(!safeNetHost(host))return E('Invalid host');
+   const matches=await all(env,"SELECT id FROM ops_devices WHERE org_id=? AND kind='ap' AND host=? AND active=1",a.org_id,host);
+   if(matches.length>1)return E('Use the AP ID',409);
+   id=matches[0]?.id;
+   // New devices can only join from an explicitly approved management /24.
+   if(!id&&b.state==='connected'){
+     const parts=host.split('.');
+     const privateIP=parts.length===4&&parts.every(x=>String(+x)===x&&Number.isInteger(+x)&&+x>=0&&+x<=255)
+       &&+parts[3]>0&&+parts[3]<255&&(parts[0]==='10'||host.startsWith('192.168.')||(parts[0]==='172'&&+parts[1]>=16&&+parts[1]<=31));
+     const allowed=String(env.AP_JOIN_NETWORKS||'').split(',').map(x=>x.trim());
+     if(!privateIP||!allowed.includes(a.org_id+'@'+parts.slice(0,3).join('.')+'.0/24'))return E('AP not registered',404);
+     const name=requireText(b.name,80);
+     if(!name)return E('AP name required');
+     const inserted=await run(env,`INSERT INTO ops_devices(org_id,name,kind,host,snmp)
+       SELECT ?,?,'ap',?,0 WHERE NOT EXISTS(SELECT 1 FROM ops_devices WHERE org_id=? AND host=?)
+       AND (SELECT COUNT(*) FROM ops_devices WHERE org_id=? AND active=1)<200`,a.org_id,name,host,a.org_id,host,a.org_id);
+     if(!inserted.meta.changes)return E('Check target inventory and capacity',409);
+     id=inserted.meta.last_row_id;
+   }
+ }
+ if(!Number.isSafeInteger(id)||id<=0)return E('Invalid AP ID');
+ const d=await first(env,"SELECT id,name,status,sampled_at FROM ops_devices WHERE org_id=? AND id=? AND kind='ap' AND active=1",a.org_id,id);
+ if(!d)return E('AP not found',404);
+ const now=Date.now(),status=b.state==='connected'?'online':'offline';
+ const updated=await run(env,"UPDATE ops_devices SET status=?,sampled_at=?,ping_ms=NULL,jitter_ms=NULL,loss_pct=NULL,note=? WHERE org_id=? AND id=? AND active=1 AND kind='ap' AND (sampled_at IS NULL OR sampled_at<=?)",status,now,'AP link: '+b.state,a.org_id,d.id,now);
+ if(updated.meta.changes&&status!==d.status){
+   ctx.waitUntil(notifyTopology(env,a.org_id,{id:d.id,status,at:now,link:true}));
+   await event(env,a.org_id,'ap-link:'+d.id+':'+now+':'+status,'device',d.name+' · '+b.state);
+ }
+ return J({ok:true,id:d.id,status});
 }
 async function speedHistory({env,user}){
  return J((await all(env,'SELECT status,measured_at,download_mbps,upload_mbps,ping_ms,jitter_ms FROM ops_speed_results WHERE org_id=? ORDER BY measured_at DESC LIMIT 96',user.org)).reverse());
@@ -82,16 +124,16 @@ async function agentSpeed({req,env,body:b}){
  return inserted.meta.changes?J({ok:true}):E('Speed report too frequent',429);
 }
 async function deviceList({env,user}){return J((await all(env,'SELECT * FROM ops_devices WHERE org_id=? AND active=1 ORDER BY name',user.org)).map(d=>({...d,status:stateOf(d)})));}
-async function deviceSave({env,user,body:b,params}){
+async function deviceSave({env,user,body:b,params,ctx}){
  const name=requireText(b?.name,80),kind=b?.kind,host=s(b?.host,253);
  if(!name||!['olt','ap','switch','router','wan','other'].includes(kind)||!safeNetHost(host))return E('Enter a name, device type and IP/hostname (no URL).');
  if(params[0]){
-  const x=await run(env,"UPDATE ops_devices SET name=?,kind=?,host=?,snmp=?,status='unknown',sampled_at=NULL,ping_ms=NULL,jitter_ms=NULL,loss_pct=NULL,snmp_state='unknown',sysname='',uptime='',note='' WHERE id=? AND org_id=? AND active=1",name,kind,host,b.snmp===true?1:0,+params[0],user.org);return x.meta.changes?J({ok:true}):E('Not found',404);
+  const x=await run(env,"UPDATE ops_devices SET name=?,kind=?,host=?,snmp=?,status='unknown',sampled_at=NULL,ping_ms=NULL,jitter_ms=NULL,loss_pct=NULL,snmp_state='unknown',sysname='',uptime='',note='' WHERE id=? AND org_id=? AND active=1",name,kind,host,b.snmp===true?1:0,+params[0],user.org);if(x.meta.changes)ctx.waitUntil(notifyTopology(env,user.org));return x.meta.changes?J({ok:true}):E('Not found',404);
  }
  const n=await first(env,'SELECT COUNT(*) n FROM ops_devices WHERE org_id=? AND active=1',user.org);if(n.n>=200)return E('Maximum 200 active monitoring targets');
- await run(env,'INSERT INTO ops_devices(org_id,name,kind,host,snmp) VALUES(?,?,?,?,?)',user.org,name,kind,host,b.snmp===true?1:0);return J({ok:true},201);
+ await run(env,'INSERT INTO ops_devices(org_id,name,kind,host,snmp) VALUES(?,?,?,?,?)',user.org,name,kind,host,b.snmp===true?1:0);ctx.waitUntil(notifyTopology(env,user.org));return J({ok:true},201);
 }
-async function deviceDelete({env,user,params}){const r=await run(env,'UPDATE ops_devices SET active=0 WHERE org_id=? AND id=?',user.org,+params[0]);return r.meta.changes?J({ok:true}):E('Not found',404);}
+async function deviceDelete({env,user,params,ctx}){const r=await run(env,'UPDATE ops_devices SET active=0 WHERE org_id=? AND id=?',user.org,+params[0]);if(r.meta.changes)ctx.waitUntil(notifyTopology(env,user.org));return r.meta.changes?J({ok:true}):E('Not found',404);}
 async function samples({env,user,params}){const id=+params[0],latest=await first(env,'SELECT sampled_at,ping_ms,jitter_ms,loss_pct,status,snmp_state FROM ops_devices WHERE org_id=? AND id=? AND active=1',user.org,id);if(!latest)return E('Not found',404);const rows=(await all(env,'SELECT sampled_at,ping_ms,jitter_ms,loss_pct,status,snmp_state FROM ops_samples WHERE org_id=? AND device_id=? ORDER BY sampled_at DESC LIMIT 120',user.org,id)).reverse();if(latest.sampled_at&&latest.sampled_at>(rows.at(-1)?.sampled_at||0))rows.push(latest);return J(rows.slice(-120));}
 async function techList({env,user}){return J(await all(env,'SELECT * FROM ops_techs WHERE org_id=? ORDER BY active DESC,name',user.org));}
 async function techSave({env,user,body:b,params}){
@@ -99,7 +141,35 @@ async function techSave({env,user,body:b,params}){
  if(params[0]){const r=await run(env,'UPDATE ops_techs SET name=?,phone=?,area=?,active=? WHERE org_id=? AND id=?',name,ph,area,b.active===false?0:1,user.org,+params[0]);return r.meta.changes?J({ok:true}):E('Not found',404);}
  await run(env,'INSERT INTO ops_techs(org_id,name,phone,area) VALUES(?,?,?,?)',user.org,name,ph,area);return J({ok:true},201);
 }
-async function ticketList({env,user}){return J(await all(env,'SELECT t.id,t.ref,t.customer,t.phone,t.subject,t.body,t.status,t.priority,t.tech_id,t.created_at,t.updated_at,t.notes,t.source,x.name technician FROM ops_tickets t LEFT JOIN ops_techs x ON x.id=t.tech_id AND x.org_id=t.org_id WHERE t.org_id=? ORDER BY t.id DESC LIMIT 500',user.org));}
+// Upgrade existing databases on first use. Reads are scoped to the signed-in staff member.
+async function withReads(env,query){
+ try{return await query();}catch(e){
+  if(!/no such table:\s*(?:main\.)?ops_ticket_reads\b/i.test(e.message))throw e;
+  await run(env,`CREATE TABLE IF NOT EXISTS ops_ticket_reads (
+ org_id INTEGER NOT NULL, user_id INTEGER NOT NULL, ticket_id INTEGER NOT NULL,
+ PRIMARY KEY(org_id,user_id,ticket_id),
+ FOREIGN KEY(ticket_id) REFERENCES ops_tickets(id) ON DELETE CASCADE,
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+)`);
+  return query();
+ }
+}
+const unseen=`t.source='portal' AND t.status IN ('open','in_progress') AND NOT EXISTS (
+ SELECT 1 FROM ops_ticket_reads r WHERE r.org_id=t.org_id AND r.user_id=? AND r.ticket_id=t.id)`;
+async function supportAlert(env,user){
+ if(!OPS.includes(user.role))return null;
+ const row=await withReads(env,()=>first(env,`SELECT COUNT(*) n, MAX(t.id) latest FROM ops_tickets t WHERE t.org_id=? AND ${unseen}`,user.org,user.id));
+ if(!row.n)return null;
+ return {go:'support',type:'warn',count:row.n,latest:row.latest,text:'Customer Support · '+(row.n===1?'Lalamiko 1 halijasomwa':'Malalamiko '+row.n+' hayajasomwa')};
+}
+async function readTicket({env,user,params}){
+ const id=Number(params[0]);
+ const ticket=await first(env,"SELECT id FROM ops_tickets WHERE org_id=? AND id=? AND source='portal'",user.org,id);
+ if(!ticket)return E('Ticket not found',404);
+ await withReads(env,()=>run(env,'INSERT OR IGNORE INTO ops_ticket_reads(org_id,user_id,ticket_id) VALUES(?,?,?)',user.org,user.id,id));
+ return J({ok:true});
+}
+async function ticketList({env,user}){return J(await withReads(env,()=>all(env,`SELECT (${unseen}) unread,t.id,t.ref,t.customer,t.phone,t.subject,t.body,t.status,t.priority,t.tech_id,t.created_at,t.updated_at,t.notes,t.source,x.name technician FROM ops_tickets t LEFT JOIN ops_techs x ON x.id=t.tech_id AND x.org_id=t.org_id WHERE t.org_id=? ORDER BY unread DESC,t.id DESC LIMIT 500`,user.id,user.org)));}
 async function createTicket(env,org,router,b,source,ipHash=''){
  const customer=requireText(b?.customer,80),ph=phoneTZ(b?.phone),subject=requireText(b?.subject,100),body=requireText(b?.body,1500);
  if(!customer||!ph||!subject||!body)return E('Enter name, Tanzanian phone, subject and description.');
@@ -183,10 +253,15 @@ async function tick(env){
  await run(env,'DELETE FROM ops_speed_results WHERE measured_at<?',Date.now()-30*86400000);
  await run(env,"DELETE FROM ops_events WHERE event_key LIKE 'browser-speed:%' AND created_at<datetime('now','-5 minutes')");
 }
-async function portalConfig({env,params}){const r=await first(env,'SELECT org_id FROM routers WHERE id=?',+params[0]);if(!r)return E('Unknown hotspot',404);const c=await first(env,'SELECT speed_url FROM ops_config WHERE org_id=?',r.org_id);return J({speed_url:c?.speed_url||''});}
+async function portalConfig({env,params}){const r=await first(env,'SELECT org_id FROM routers WHERE id=?',+params[0]);if(!r)return E('Unknown hotspot',404);let c;
+ try { c=await first(env,'SELECT speed_url FROM ops_config WHERE org_id=?',r.org_id); }
+ catch(err) { if(!/no such table:\s*(?:main\.)?ops_config\b/i.test(err.message)) throw err; }
+ return J({speed_url:c?.speed_url||''});
+}
 const routes=[
+ ['POST',/^\/api\/ops\/tickets\/(\d+)\/read$/,readTicket,OPS],
  ['GET',/^\/api\/ops\/overview$/,overview,OPS],['GET',/^\/api\/ops\/speed-history$/,speedHistory,OPS],['GET',/^\/api\/ops\/config$/,configGet,ADM],['PUT',/^\/api\/ops\/config$/,configSet,ADM],['POST',/^\/api\/ops\/agent-token$/,rotate,ADM],
- ['GET',/^\/api\/ops\/agent\/targets$/,agentTargets],['POST',/^\/api\/ops\/agent\/report$/,agentReport],['POST',/^\/api\/ops\/agent\/speed$/,agentSpeed],
+ ['GET',/^\/api\/ops\/agent\/targets$/,agentTargets],['POST',/^\/api\/ops\/agent\/report$/,agentReport],['POST',/^\/api\/ops\/agent\/ap-link$/,apLink],['POST',/^\/api\/ops\/agent\/speed$/,agentSpeed],
  ['GET',/^\/api\/ops\/devices$/,deviceList,OPS],['POST',/^\/api\/ops\/devices$/,deviceSave,ADM],['PUT',/^\/api\/ops\/devices\/(\d+)$/,deviceSave,ADM],['DELETE',/^\/api\/ops\/devices\/(\d+)$/,deviceDelete,ADM],['GET',/^\/api\/ops\/devices\/(\d+)\/history$/,samples,OPS],
  ['GET',/^\/api\/ops\/technicians$/,techList,OPS],['POST',/^\/api\/ops\/technicians$/,techSave,TECH],['PUT',/^\/api\/ops\/technicians\/(\d+)$/,techSave,TECH],
  ['GET',/^\/api\/ops\/tickets$/,ticketList,OPS],['POST',/^\/api\/ops\/tickets$/,officeTicket,OPS],['PUT',/^\/api\/ops\/tickets\/(\d+)$/,ticketUpdate,OPS],
@@ -195,5 +270,5 @@ const routes=[
  ['GET',/^\/api\/ops\/portal\/(\d+)$/,portalConfig],['POST',/^\/api\/ops\/support\/(\d+)$/,publicTicket]
 ];
 async function paymentFailure(env,id){try{const p=await first(env,"SELECT id,org_id,phone,amount,reference FROM payments WHERE id=? AND status='failed'",id);if(p)await event(env,p.org_id,'payment:'+p.id,'payment','Payment failed · '+mask(p.phone)+' · TSh '+p.amount+' · '+p.reference);}catch(e){console.warn('Payment failure alert:',e.message);}}
-return {routes,tick,paymentFailure};
+return {routes,tick,paymentFailure,supportAlert};
 }

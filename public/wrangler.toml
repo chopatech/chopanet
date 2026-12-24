@@ -26,3 +26,11 @@ APP_URL = "https://chopatech.com"
 
 [triggers]
 crons = ["* * * * *"]
+
+[[durable_objects.bindings]]
+name = "TOPOLOGY_LIVE"
+class_name = "TopologyLive"
+
+[[migrations]]
+tag = "topology-live-v1"
+new_sqlite_classes = ["TopologyLive"]

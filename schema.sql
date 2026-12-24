@@ -54,6 +54,12 @@ CREATE TABLE IF NOT EXISTS ops_tickets (
  tech_id INTEGER, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  notes TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'office', ip_hash TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS ops_ticket_reads (
+ org_id INTEGER NOT NULL, user_id INTEGER NOT NULL, ticket_id INTEGER NOT NULL,
+ PRIMARY KEY(org_id,user_id,ticket_id),
+ FOREIGN KEY(ticket_id) REFERENCES ops_tickets(id) ON DELETE CASCADE,
+ FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+);
 CREATE INDEX IF NOT EXISTS ops_tickets_org ON ops_tickets(org_id, status, id);
 CREATE INDEX IF NOT EXISTS ops_tickets_rate ON ops_tickets(org_id,created_at,phone,ip_hash);
 CREATE TABLE IF NOT EXISTS ops_stock (
@@ -100,17 +106,18 @@ CREATE TABLE IF NOT EXISTS suite_radius_config(org_id INTEGER PRIMARY KEY,token_
 CREATE TABLE IF NOT EXISTS suite_radius_sessions(org_id INTEGER NOT NULL,router_id INTEGER NOT NULL,session_id TEXT NOT NULL,username TEXT NOT NULL,ip TEXT NOT NULL DEFAULT '',mac TEXT NOT NULL DEFAULT '',started_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,ended_at INTEGER,input_bytes INTEGER NOT NULL DEFAULT 0,output_bytes INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(org_id,router_id,session_id));
 CREATE INDEX IF NOT EXISTS suite_radius_org ON suite_radius_sessions(org_id,updated_at);
 -- ChopaNet Network Map. No changes to existing billing, voucher or monitoring tables.
-CREATE TABLE IF NOT EXISTS map_config (
- org_id INTEGER PRIMARY KEY REFERENCES orgs(id), browser_key TEXT NOT NULL DEFAULT '', map_id TEXT NOT NULL DEFAULT ''
-);
-CREATE TABLE IF NOT EXISTS map_locations (
- org_id INTEGER NOT NULL, entity_type TEXT NOT NULL CHECK(entity_type IN ('router','device')), entity_id INTEGER NOT NULL,
- lat REAL NOT NULL CHECK(lat>=-90 AND lat<=90), lng REAL NOT NULL CHECK(lng>=-180 AND lng<=180),
- site_name TEXT NOT NULL DEFAULT '', coverage_m INTEGER CHECK(coverage_m IS NULL OR (coverage_m>=1 AND coverage_m<=10000)),
- updated_at INTEGER NOT NULL, PRIMARY KEY(org_id,entity_type,entity_id)
-);
 CREATE TABLE IF NOT EXISTS map_client_sites (
  org_id INTEGER NOT NULL, router_id INTEGER NOT NULL, client_key TEXT NOT NULL,
  device_id INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(org_id,router_id,client_key)
 );
 CREATE INDEX IF NOT EXISTS map_client_site_index ON map_client_sites(org_id,device_id);
+
+CREATE TABLE IF NOT EXISTS topology_links (
+ org_id INTEGER NOT NULL, device_id INTEGER NOT NULL, parent_type TEXT NOT NULL CHECK(parent_type IN ('router','device')),
+ parent_id INTEGER NOT NULL, PRIMARY KEY(org_id,device_id)
+);
+
+
+CREATE TABLE IF NOT EXISTS topology_identity (
+  org_id INTEGER NOT NULL,router_id INTEGER NOT NULL,client_key TEXT NOT NULL,
+  alias TEXT NOT NULL,category TEXT NOT NULL,PRIMARY KEY(org_id,router_id,client_key));

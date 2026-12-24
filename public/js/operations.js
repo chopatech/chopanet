@@ -24,7 +24,7 @@ async function load(auto=false){
   else if(section==='support'||section==='technicians'){const [t,x]=await Promise.all([Api.get('/ops/tickets'),Api.get('/ops/technicians')]);if(serial!==loadId)return;D.tickets=t;D.techs=x;renderTickets();renderTech();}
   else if(section==='inventory'){const d=await Api.get('/ops/stock');if(serial!==loadId)return;D.stock=d;renderStock();}
   else if(section==='alerts'){const [c,d]=await Promise.all([Api.get('/ops/config'),Api.get('/ops/deliveries')]);if(serial!==loadId)return;D.config=c;renderAlertConfig(d,auto);}
- if(serial===loadId) $('ops-live-time').textContent=(current==='speed'?'Auto · 10s · ':'Auto · 5s · ')+new Date().toLocaleTimeString('en-GB',{timeZone:'Africa/Dar_es_Salaam'});
+ if(serial===loadId) $('ops-live-time').textContent=(current==='speed'?'Ofisi · 10s · ':'Auto · 5s · ')+new Date().toLocaleTimeString('en-GB',{timeZone:'Africa/Dar_es_Salaam'});
  }catch(e){if(serial===loadId){$('ops-live-time').textContent='Refresh failed · last data';if(!auto)notice(e.message+(String(e.message).includes('Server error')?' — Apply migration-isp-operations.sql before deployment.':''),true);}}finally{loading--;}
 }
 function renderOverview(o){
@@ -39,7 +39,7 @@ function renderDevices(){
 }
 function renderSpeed(){const o=D.officeSpeed;for(const [id,k] of [['office-down','download_mbps'],['office-up','upload_mbps'],['office-ping','ping_ms']])$(id).textContent=o?.status==='ok'?val(o[k]):'—';$('office-speed-time').textContent=o?(Date.now()-o.measured_at<15000?'Latest office test ':'STALE office test ')+o.status+' · '+time(o.measured_at)+' EAT':'Washa monitoring agent ya ofisini kwa vipimo vya 24/7.';const u=D.config.speed_url;const l=$('run-speed');l.hidden=!u;if(u){try{const x=new URL(u);if(x.protocol!=='https:')throw Error();l.href=x.href;}catch{l.hidden=true;}}$('speed-status').textContent=u?'Optional external server configured.':'No optional LibreSpeed server configured.';if(isAdmin())$('speed-form').elements.speed_url.value=u||'';}
 function renderTickets(){const filter=$('ticket-filter').value,rows=D.tickets.filter(t=>!filter||t.status===filter);
- $('ticket-list').innerHTML=rows.length?rows.map(t=>'<tr><td><b>'+esc(t.ref)+'</b><small>'+esc(time(t.created_at))+' · '+esc(t.source)+'</small></td><td>'+esc(t.customer)+'<small>'+esc(t.phone)+'</small></td><td>'+esc(t.subject)+'<small>'+esc(t.priority)+'</small></td><td>'+status(t.status)+'</td><td>'+esc(t.technician||'Unassigned')+'</td><td>'+btn('ticket',t.id,'Manage')+'</td></tr>').join(''):empty(6,'No matching tickets.');
+ $('ticket-list').innerHTML=rows.length?rows.map(t=>'<tr><td><b>'+esc(t.ref)+'</b>'+(t.unread?'<strong style="color:#be123c"> · Mpya</strong>':'')+'<small>'+esc(time(t.created_at))+' · '+esc(t.source)+'</small></td><td>'+esc(t.customer)+'<small>'+esc(t.phone)+'</small></td><td>'+esc(t.subject)+'<small>'+esc(t.priority)+'</small></td><td>'+status(t.status)+'</td><td>'+esc(t.technician||'Unassigned')+'</td><td>'+btn('ticket',t.id,'Manage')+'</td></tr>').join(''):empty(6,'No matching tickets.');
 }
 function renderTech(){ $('tech-list').innerHTML=D.techs.length?D.techs.map(t=>'<tr><td><b>'+esc(t.name)+'</b></td><td>'+esc(t.phone||'—')+'</td><td>'+esc(t.area||'—')+'</td><td>'+D.tickets.filter(x=>x.tech_id===t.id&&['open','in_progress'].includes(x.status)).length+'</td><td>'+pill(t.active?'Active':'Inactive',t.active?'good':'warn')+'</td><td>'+(canTech()?btn('edit-tech',t.id,'Edit'):'')+'</td></tr>').join(''):empty(6,'No technicians registered.');}
 function renderStock(){const {items,moves}=D.stock;
@@ -77,7 +77,13 @@ document.addEventListener('click',async e=>{
   if(action==='edit-tech'){fill($('tech-form'),D.techs.find(x=>x.id===id));$('tech-form').scrollIntoView({behavior:'smooth'});}
   if(action==='edit-stock'){fill($('stock-form'),D.stock.items.find(x=>x.id===id));$('stock-form').scrollIntoView({behavior:'smooth'});}
   if(action==='stock-in'||action==='stock-out'){const item=D.stock.items.find(x=>x.id===id),sgn=action==='stock-in'?1:-1;dialog((sgn===1?'Stock In · ':'Stock Out · ')+item.name,'<label>Quantity<input name="quantity" type="number" min="1" max="1000000" required></label><label>Reason / destination<input name="note" maxlength="180" required></label>',b=>Api.post('/ops/stock/'+id+'/move',{delta:sgn*Number(b.quantity),note:b.note}));}
-  if(action==='ticket'){const t=D.tickets.find(x=>x.id===id);dialog(t.ref,'<p><b>'+esc(t.customer)+' · '+esc(t.phone)+'</b><br>'+esc(t.subject)+'<br>'+esc(t.body)+'</p><label>Status<select name="status">'+['open','in_progress','resolved','closed'].map(x=>'<option '+(t.status===x?'selected':'')+' value="'+x+'">'+x.replace('_',' ')+'</option>').join('')+'</select></label><label>Priority<select name="priority">'+['low','normal','urgent'].map(x=>'<option '+(t.priority===x?'selected':'')+'>'+x+'</option>').join('')+'</select></label><label>Assigned technician<select name="tech_id"><option value="">Unassigned</option>'+D.techs.filter(x=>x.active).map(x=>'<option '+(x.id===t.tech_id?'selected':'')+' value="'+x.id+'">'+esc(x.name)+'</option>').join('')+'</select></label><label>Resolution / staff notes<textarea name="notes" rows="4" maxlength="2000">'+esc(t.notes)+'</textarea></label>',b=>Api.put('/ops/tickets/'+id,{...b,tech_id:b.tech_id?+b.tech_id:null}));}
+  if(action==='ticket'){const t=D.tickets.find(x=>x.id===id);dialog(t.ref,'<p><b>'+esc(t.customer)+' · '+esc(t.phone)+'</b><br>'+esc(t.subject)+'<br>'+esc(t.body)+'</p><label>Status<select name="status">'+['open','in_progress','resolved','closed'].map(x=>'<option '+(t.status===x?'selected':'')+' value="'+x+'">'+x.replace('_',' ')+'</option>').join('')+'</select></label><label>Priority<select name="priority">'+['low','normal','urgent'].map(x=>'<option '+(t.priority===x?'selected':'')+'>'+x+'</option>').join('')+'</select></label><label>Assigned technician<select name="tech_id"><option value="">Unassigned</option>'+D.techs.filter(x=>x.active).map(x=>'<option '+(x.id===t.tech_id?'selected':'')+' value="'+x.id+'">'+esc(x.name)+'</option>').join('')+'</select></label><label>Resolution / staff notes<textarea name="notes" rows="4" maxlength="2000">'+esc(t.notes)+'</textarea></label>',b=>Api.put('/ops/tickets/'+id,{...b,tech_id:b.tech_id?+b.tech_id:null}));
+   if(t.unread){
+    await Api.post('/ops/tickets/'+id+'/read',{});
+    const row=D.tickets.find(x=>x.id===id);
+    if(row){row.unread=0;renderTickets();}
+   }
+  }
  }catch(err){notice(err.message,true);}
 });
 $('refresh').onclick=load;window.addEventListener('hashchange',nav);

@@ -1,3 +1,5 @@
+import { subscribe } from './topology-live.js';
+export { TopologyLive } from './topology-live.js';
 import { networkMap } from './network-map.js';
 import { managementSuite } from './suite.js';
 import { operations } from './operations.js';
@@ -64,10 +66,10 @@ const phoneTZ = (p) => { const d = String(p).replace(/\D/g, ''); return /^0[67]\
 
 // ---------- MikroTik (RouterOS v7 REST API over HTTPS) ----------
 // The router needs a public hostname with a valid certificate (e.g. via Cloudflare Tunnel). Workers can't reach private IPs.
-async function ros(env, r, method, path, body) {
+async function ros(env, r, method, path, body, timeout=8000) {
   const res = await fetch(`https://${r.host}:${r.port}/rest${path}`, {
     method, headers: { Authorization: 'Basic ' + btoa(`${r.username}:${await decrypt(env, r.password_enc)}`), 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined, redirect: 'manual', signal: AbortSignal.timeout(8000) });
+    body: body ? JSON.stringify(body) : undefined, redirect: 'manual', signal: AbortSignal.timeout(timeout) });
   // Manual mode works on older Workers and prevents forwarding router credentials.
   if (res.status >= 300 && res.status < 400)
     throw new Error(`Router returned HTTP ${res.status} redirect. Check HTTPS hostname, port and REST endpoint; redirects are not followed.`);
@@ -473,7 +475,13 @@ const listPay = async ({ env, user }) => {
 async function portalPk({ env, params }) {
   const r = await first(env, 'SELECT org_id,name FROM routers WHERE id=?', +params[0]); if (!r) return E('Unknown hotspot', 404);
   const st = await getSet(env, r.org_id), org = await first(env, 'SELECT name FROM orgs WHERE id=?', r.org_id);
-  const site=await first(env,'SELECT brand FROM suite_site_brand WHERE router_id=? AND org_id=?',+params[0],r.org_id);
+  // Older installations can serve packages before the optional branding migration.
+  let site;
+  try {
+    site = await first(env, 'SELECT brand FROM suite_site_brand WHERE router_id=? AND org_id=?', +params[0], r.org_id);
+  } catch (err) {
+    if (!/no such table:\s*(?:main\.)?suite_site_brand\b/i.test(err.message)) throw err;
+  }
   return J({ hotspot:r.name, brand:site?.brand || st.brand || org.name,welcome:st.welcome||'',headline:st.headline||'',color:st.color||'',secondary:st.secondary||'',background:st.background||'',template:st.template||'classic',font:st.font||'system',logo:st.logo||'',gateway_enabled:st.gateway_enabled!==false,manual_info:st.manual_info===true,pay_number:st.manual_info===true?st.pay_number||'':'',pay_name:st.manual_info===true?st.pay_name||'':'',pay_note:st.manual_info===true?st.pay_note||'':'',packages: await all(env, 'SELECT id,name,price,duration_minutes,data_mb FROM packages WHERE org_id=? AND active=1', r.org_id) });
 }
 const usesMock = (env) => env.PAYMENTS_PROVIDER === 'mock'; // anything else = live (fail-safe: a typo can never open free vouchers)
@@ -615,9 +623,14 @@ async function changePw({ env, user, body: b }) {
   await run(env, 'UPDATE users SET password_hash=?,token_version=token_version+1 WHERE id=?', await hashPw(b.password), u.id);
   return J({ token: await sign(env, await first(env, 'SELECT * FROM users WHERE id=?', u.id)) }); // other sessions are signed out
 }
-async function notifs({ env, user: { org } }) {
+async function notifs({ env, user }) {
+  const {org}=user;
   const out = [], n = async (sql) => (await first(env, sql, org)).n;
   const pend = await n(`SELECT COUNT(*) n FROM payments WHERE org_id=? AND status='pending' AND created_at<datetime('now','-10 minutes')`);
+  try {
+    const support=await ops.supportAlert(env,user);
+    if(support) out.push(support);
+  } catch(e) { console.warn('Support alerts unavailable:',e.message); }
   if (pend) out.push({ type: 'warn', text: `${pend} payment(s) pending for over 10 minutes`, go: 'tx' });
   const failed = await all(env, `SELECT phone,amount,reference,created_at FROM payments WHERE org_id=? AND status='failed' AND created_at>=datetime('now','-24 hours') ORDER BY created_at DESC LIMIT 8`, org);
   for (const p of failed) out.push({ type:'bad', text:`Malipo yameshindwa · ${p.phone} · TSh ${Number(p.amount).toLocaleString('en-US')} · ${p.reference}`, go:'tx' });
@@ -705,6 +718,7 @@ export default {
   async fetch(req, env, ctx) {
     const p = new URL(req.url).pathname.replace(/(.)\/$/, '$1');
     try {
+      if(p==='/api/network-map/live')return await subscribe(req,env,authUser);
       // Dispatch binary uploads before the generic JSON body reader.
       if(p.startsWith('/api/ops/browser-speed/'))return await speed.handle(req,env);
       for (const [m, re, fn, auth] of routes) {
