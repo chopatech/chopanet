@@ -91,7 +91,7 @@ for(const mode of ['auto','manual','office']) await denied(410,'/ops/browser-spe
 for(const route of ['health','ping','download'])await denied(410,'/ops/browser-speed/'+route);
 await denied(410,'/ops/browser-speed/upload','POST',{});
 assert.deepEqual(await ok('/ops/speed-history'),[]);
-assert.equal((await ok('/ops/router-speed-version','GET',undefined,0)).source,'RouterOS-only-v16');
+assert.equal((await ok('/ops/router-speed-version','GET',undefined,0)).source,'RouterOS-only-v20');
 const messages=[];
 const {TopologyLive}=await import('../src/worker.js');
 const hub=new TopologyLive({getWebSockets:()=>[{send:m=>messages.push(m)}]});

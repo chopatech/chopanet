@@ -28,30 +28,64 @@ const denied=async(status,...args)=>assert.equal((await call(...args))[0],status
 await denied(401,'/ops/overview','GET',undefined,0);
 const path='/ops/router-speed';
 await denied(503,path);
-Object.assign(env,{SPEED_ROUTER_ID:'1',SPEED_ROUTER_HOST:'router.test:443',BTEST_IP:'192.0.2.3',BTEST_USER:'probe',BTEST_PASSWORD:'secret-test'});
+env.APP_URL="https://chopanet.test";
 await denied(503,path,'GET',undefined,2);
 await denied(403,path,'POST',{},3);
 const iv=crypto.getRandomValues(new Uint8Array(12));
 const k=await crypto.subtle.importKey('raw',Buffer.from(env.ENC_KEY,'hex'),'AES-GCM',false,['encrypt']);
 const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,Buffer.from('test'));
 db.prepare('UPDATE routers SET password_enc=?').run(Buffer.from(iv).toString('base64')+'.'+Buffer.from(cipher).toString('base64'));
+let format='normal';
+globalThis.FixedLengthStream=class extends TransformStream {
+ constructor(n){let count=0;super({transform(chunk,c){count+=chunk.length;c.enqueue(chunk)},flush(){assert.equal(count,n)}});}
+};
 let online=true,broken=false,tests=0;
 globalThis.fetch=async(url,opt)=>{
  assert(url.startsWith('https://router.test:443/rest/'));
  if(!online)throw Error('network');
  if(url.endsWith('/resource'))return Response.json({uptime:'33s'});
  if(url.endsWith('/ping'))return Response.json([{time:'4ms'},{time:'6ms'}]);
- assert(url.endsWith('/tool/bandwidth-test'));
- const b=JSON.parse(opt.body);assert.equal(b.address,env.BTEST_IP);
+ assert(url.endsWith('/tool/fetch'));
+ const b=JSON.parse(opt.body);
+ assert.equal(b.output,'none');
+ assert(b.url.startsWith('https://chopanet.test/api/ops/router-probe/'));
+ if(format==='permission')return Response.json({detail:'not enough permissions '+b.url},{status:403});
+ if(format==='missing')return Response.json([{status:'finished'}]);
+ const probe=()=>worker.fetch(new Request(b.url),env,{});
+ const res=await probe();
+ assert.equal(res.status,200);
+ assert.equal((await probe()).status,404);
+ let bytes=0;
+ for await(const data of res.body)bytes+=data.length;
+ assert(bytes<=48*1048576);
  tests++;
- return Response.json([{status:'running'},{status:broken?'failed':'done testing',[b.direction==='receive'?'rx-total-average':'tx-total-average']:b.direction==='receive'?'300000000':'22.5Mbps'}]);
+ clock+=bytes/1048576*500;
+ if(format==='units')return Response.json({status:'finished',downloaded:bytes===1048576?'1.0 MiB':bytes/1024+' KiB'});
+ if(format==='empty')return Response.json([{status:'finished'}]);
+ return Response.json([{status:'finished',downloaded:String(bytes/1024-(broken?1:0))}]);
 };
+let clock=Date.now();Date.now=()=>clock;
 assert.equal((await ok(path)).status,'ready');
-const x=await ok(path,'POST',{address:'ignored'});
-assert.deepEqual([x.down,x.up,x.ping,x.jitter],[300,22.5,5,2]);
+const x=await ok(path,'POST',{url:'ignored'});
+assert.deepEqual([x.down,x.size,x.ping,x.jitter],[16.777216,7,5,2]);
 await ok(path,'POST',{});assert.equal(tests,2);
 online=false;await denied(503,path);
 online=true;assert.equal((await ok(path)).down,null);
 db.exec('DELETE FROM ops_events');broken=true;
-assert.equal((await ok(path,'POST',{})).status,'failed');
-console.log('PASS router REST, permissions, shared lock, offline and failure handling');
+assert.match((await ok(path,'POST',{})).reason,/^SIZE/);
+broken=false;
+for(const [mode,code] of [['permission','AUTH'],['missing','ROUTE'],['empty','COUNT'],['units','ok']]){
+ format=mode;clock+=61000;
+ const v=await ok(path,'POST',{});
+ if(code==='ok')assert.equal(v.down,16.777216);
+ else {assert(v.reason.startsWith(code));assert(!v.reason.includes('https://') && !/[a-f0-9]{48}/i.test(v.reason));assert.equal(v.down,undefined);}
+}
+assert.equal(db.prepare("SELECT count(*) n FROM ops_events WHERE event_key LIKE 'browser-speed:probe:%'").get().n,0);
+const setup=path+'-config', choice={id:1,endpoint:'router.test:443'};
+await denied(403,setup,'PUT',choice,3);
+await denied(400,setup,'PUT',choice,2);
+await denied(400,setup,'PUT',{...choice,endpoint:'wrong'});
+await ok(setup,'PUT',choice);
+db.exec("UPDATE routers SET host='changed.test'");
+await denied(503,path);
+console.log('PASS router download, byte count, one-use probes, isolation, lock, partial and offline');

@@ -33,10 +33,10 @@ function gauge(phase,n,unit='Mbps'){
 }
 
 const toggle=$('live-toggle');
-let busy=false, auto=false, next=0, poll=0, last=0, locked=0;
+let busy=false, auto=true, viewOnly=false, next=0, poll=0, last=0, locked=0;
 function display(state,message,x={},bad=false){
   set('live-state',state);
-  for(const k of ['down','up','ping','jitter'])set('native-'+k,fmt(x[k]));
+  for(const k of ['down','size','ping','jitter'])set('native-'+k,fmt(x[k]));
   gauge(x.measured?'DOWNLOAD':state,x.down??'—');
   progress(x.measured?100:0);
   say(message,bad);
@@ -47,7 +47,7 @@ function display(state,message,x={},bad=false){
   if(log&&time&&last!==x.measured){
     last=x.measured;
     const row=document.createElement('p');
-    row.textContent=time+' · '+x.router+' · ↓ '+fmt(x.down)+' Mbps · ↑ '+fmt(x.up)+' Mbps';
+    row.textContent=time+' · '+x.router+' · ↓ '+fmt(x.down)+' Mbps · '+fmt(x.size)+' MiB';
     log.prepend(row);
     if(log.children.length>30)log.lastChild.remove();
   }
@@ -57,7 +57,7 @@ async function refresh(test){
   busy=true; start.disabled=true;
   if(test){
     next=Date.now()+60000;
-    display('TEST','MikroTik inapima download na upload…');
+    display('TEST','MikroTik inapima download…');
   }
   poll=Date.now()+10000;
   try{
@@ -65,24 +65,27 @@ async function refresh(test){
       headers:{Authorization:'Bearer '+localStorage.getItem('chopa_token')},signal:AbortSignal.timeout(test?43000:7000)});
     const x=await res.json();
     if(!res.ok){
-      if(res.status===403){auto=false;toggle.textContent='Auto · 60s';}
+      if(test&&res.status===403){
+        auto=false;viewOnly=true;toggle.disabled=true;toggle.textContent='Tazama tu';
+        poll=0;return;
+      }
       throw Error(x.error||'Huduma haipatikani.');
     }
     locked=Date.now()+Math.max(0,x.remaining||0);
-    if(auto)next=Math.max(next,locked);
-    if(x.status==='ok')display('OK',x.router+' → BTest · TCP',x);
+    if(auto&&x.remaining>0)next=locked;
+    if(x.status==='ok')display('OK',x.router+' · Download HTTPS',x);
     else if(x.status==='running'){display('TEST',x.router+' · Kipimo kinaendelea…',x);poll=Date.now()+3000;}
-    else if(x.status==='failed')display('ERROR',x.router+' · Kipimo hakijakamilika. Hakiki BTest, ruhusa na njia ya WAN.',x,true);
-    else display('READY',x.router+' · Bonyeza Pima sasa.',x);
+    else if(x.status==='failed')display('ERROR',x.router+' · '+(x.reason||'Kipimo hakijakamilika. Pima tena.'),x,true);
+    else display('READY',x.router+(viewOnly?' · Inasubiri kipimo.':auto?' · Auto imewashwa.':' · Bonyeza Pima sasa.'),x);
   }catch(e){
     display('ERROR',e.name==='Error'?e.message:'Mawasiliano na ChopaNet yamekatika.',{},true);
-  }finally{busy=false;start.disabled=Date.now()<locked;}
+  }finally{busy=false;start.disabled=viewOnly||Date.now()<locked;}
 }
 function tick(){
   if(!active())return;
   const now=Date.now();
-  start.disabled=busy||now<locked;
-  set('live-next',auto?'Auto · '+Math.max(0,Math.ceil((next-now)/1000))+'s':locked>now?'Subiri '+Math.ceil((locked-now)/1000)+'s':'Kwa mkono');
+  start.disabled=viewOnly||busy||now<locked;
+  set('live-next',viewOnly?'Tazama tu':auto?'Auto · '+Math.max(0,Math.ceil((next-now)/1000))+'s':locked>now?'Subiri '+Math.ceil((locked-now)/1000)+'s':'Kwa mkono');
   if(busy)return;
   if(auto&&now>=next&&now>=locked)return refresh(true);
   if(now>=poll)return refresh(false);
@@ -90,8 +93,8 @@ function tick(){
 start.onclick=()=>refresh(true);
 toggle.onclick=()=>{
   auto=!auto;next=locked;
-  toggle.textContent=auto?'Simamisha Auto':'Auto · 60s';
-  tick();
+  toggle.textContent=auto?'Simamisha Auto':'Washa Auto';
+  return tick();
 };
 function reset(){poll=0;display('—','Inahakiki router…');}
 document.addEventListener('visibilitychange',reset);

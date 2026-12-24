@@ -16,10 +16,10 @@
 </section>
 <section id="speed" class="tab" hidden>
  <article class="panel native-speed" aria-labelledby="native-speed-title">
-   <div class="native-head"><div><h2 id="native-speed-title">Speed Test · RouterOS v16</h2><p>Kipimo hutumia bandwidth ya wateja. Pima wakati matumizi ni madogo.</p></div><span class="native-badge"><i></i> Router ya ofisini</span></div>
+   <div class="native-head"><div><h2 id="native-speed-title">Speed Test · RouterOS v20</h2><p>Kipimo huanza chenyewe kila dakika. Kinaweza kutumia hadi MiB 49.</p></div><span class="native-badge"><i></i> Router ya ofisini</span></div>
    <div class="live-toolbar">
-<div class="live-switch"><span id="live-state" class="live-pill">—</span><strong>Router → BTest</strong><small id="live-next"></small></div>
-<div class="live-options"><button id="live-toggle" class="button secondary">Auto · 60s</button></div>
+<div class="live-switch"><span id="live-state" class="live-pill">—</span><strong>Download · HTTPS</strong><small id="live-next"></small></div>
+<div class="live-options"><button id="live-toggle" class="button secondary">Simamisha Auto</button></div>
    </div>
 
    <div class="native-grid">
@@ -29,18 +29,27 @@
     </div>
     <div class="speed-results">
      <div class="result-tile"><span class="result-icon down-arrow">↓</span><div><small>DOWNLOAD</small><strong><b id="native-down">—</b> <span>Mbps</span></strong></div></div>
-     <div class="result-tile"><span class="result-icon up-arrow">↑</span><div><small>UPLOAD</small><strong><b id="native-up">—</b> <span>Mbps</span></strong></div></div>
+     <div class="result-tile"><span class="result-icon up-arrow">↓</span><div><small>FAILI LA KIPIMO</small><strong><b id="native-size">—</b> <span>MiB</span></strong></div></div>
      <div class="result-tile"><span class="result-icon ping-mark">↔</span><div><small>PING</small><strong><b id="native-ping">—</b> <span>ms</span></strong></div></div>
      <div class="result-tile"><span class="result-icon jitter-mark">⌁</span><div><small>JITTER</small><strong><b id="native-jitter">—</b> <span>ms</span></strong></div></div>
      <div class="test-message"><div class="test-progress" role="progressbar" aria-label="Test progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="native-progress"></i></div><p id="native-status" role="status" aria-live="polite">Inahakiki router…</p><small id="native-time"></small></div>
     </div>
    </div>
 <div class="live-history"><h3>Historia ya router · ukurasa huu (EAT)</h3><div id="router-log"></div></div>
-   <div class="native-foot"><span>◉ Router ya ofisini hadi seva ya kupimia.</span><a href="noc.html?v=10" style="color:#65dfd0">WAN live traffic (MikroTik) ↗</a></div>
+   <div class="native-foot"><span>◉ Kasi ya kupakua kutoka ChopaNet · hadi MiB 49 kwa kipimo.</span><a href="noc.html?v=10" style="color:#65dfd0">WAN live traffic (MikroTik) ↗</a></div>
  </article>
  <div class="overview-grid">
+   <article class="panel" data-admin hidden><h2>Router ya ofisini</h2><p>Router moja huchaguliwa yenyewe. Ikiwa una zaidi ya moja, chagua hapa.</p>
 
-   <article class="panel" data-admin><h2>LibreSpeed · Portal</h2><p>URL hii ni ya portal pekee.</p><form id="speed-form" class="form"><label>LibreSpeed HTTPS URL<input type="url" name="speed_url" placeholder="https://speedtest.chopanet.co.tz"></label><div class="actions"><button class="button">Save URL</button><a class="button secondary" id="run-speed" hidden target="_blank" rel="noopener noreferrer"></a></div></form><p class="muted" id="speed-status">No optional server configured.</p></article>
+   <form class="form" id="office-router" autocomplete="off">
+    <label>Router ya ofisini<select name="router" required></select></label>
+
+
+
+    <button class="button" name="save" disabled>Hifadhi router</button>
+   </form><p id="router-msg" role="status"></p></article>
+
+   <article class="panel" hidden><h2>LibreSpeed · Portal</h2><p>URL hii ni ya portal pekee.</p><form id="speed-form" class="form"><label>LibreSpeed HTTPS URL<input type="url" name="speed_url" placeholder="https://speedtest.chopanet.co.tz"></label><div class="actions"><button class="button">Save URL</button><a class="button secondary" id="run-speed" hidden target="_blank" rel="noopener noreferrer"></a></div></form><p class="muted" id="speed-status">No optional server configured.</p></article>
  </div>
 </section>
 <section id="support" class="tab" hidden><div class="split"><article class="panel"><h2>New support ticket</h2><form id="ticket-form" class="form"><label>Name<input name="customer" maxlength="80" required></label><label>Phone<input name="phone" required placeholder="07XXXXXXXX" type="tel"></label><label>Subject<input name="subject" maxlength="100" required></label><label>Description<textarea name="body" maxlength="1500" rows="4" required></textarea></label><label>Priority<select name="priority"><option value="normal">Normal</option><option value="low">Low</option><option value="urgent">Urgent</option></select></label><button class="button">Create ticket</button></form></article><article class="panel wide"><div class="panel-head"><h2>Customer requests</h2><select id="ticket-filter"><option value="">All statuses</option><option value="open">Open</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option><option value="closed">Closed</option></select></div><div class="table-wrap"><table><thead><tr><th>Reference</th><th>Customer</th><th>Subject</th><th>Status</th><th>Assigned</th><th></th></tr></thead><tbody id="ticket-list"></tbody></table></div></article></div></section>
@@ -49,4 +58,4 @@
 <section id="alerts" class="tab" hidden><div class="panel"><h2>Office notification channels</h2><p>Send alerts for failed payments, network incidents and new support requests. Phone numbers are masked in external messages; office staff can see full details inside ChopaNet.</p><form id="alerts-form" class="form"><div class="two"><div class="subpanel"><h3>Africa’s Talking SMS</h3><label>Username<input name="sms_user" autocomplete="off"></label><label>API key (leave blank to keep saved key)<input type="password" name="sms_api_key" autocomplete="new-password"></label><label>Office phone<input name="sms_to" type="tel" placeholder="2557XXXXXXXX"></label><label>Sender ID<input name="sms_sender" maxlength="11"></label><label class="check"><input type="checkbox" name="sms_sandbox"> Sandbox mode</label><label class="check"><input type="checkbox" name="sms_enabled"> Enable automatic SMS</label><button class="button secondary" type="button" data-test="sms">Send test SMS</button></div><div class="subpanel"><h3>Telegram mobile notifications</h3><label>Bot token (leave blank to keep saved token)<input name="telegram_token" type="password" autocomplete="new-password"></label><label>Private chat ID (numeric)<input name="telegram_chat"></label><label class="check"><input type="checkbox" name="telegram_enabled"> Enable automatic messages</label><button class="button secondary" type="button" data-test="telegram">Send test to Telegram</button><p class="muted">This uses Telegram app notifications, not native browser Web Push. Start the bot in the private office chat and enable phone notifications.</p></div></div><button class="button">Save notification settings</button></form></div><article class="panel"><h2>Delivery log</h2><div class="table-wrap"><table><thead><tr><th>Time</th><th>Channel</th><th>Event</th><th>Status</th><th>Detail</th></tr></thead><tbody id="delivery-list"></tbody></table></div></article></section>
 </main></div>
 <dialog id="dialog"><form id="dialog-form" class="form"><div class="panel-head"><h2 id="dialog-title">Edit</h2><button class="button secondary" type="button" id="dialog-close">Close</button></div><div id="dialog-body"></div><button class="button">Save</button></form></dialog>
-<script src="js/api.js"></script><script src="js/operations.js?v=router16" defer></script><script src="js/router-only-v16.js" defer></script></body></html>
+<script src="js/api.js"></script><script src="js/operations.js?v=router20" defer></script><script src="js/router-only-v20.js" defer></script><script src="js/office-router.js" defer></script></body></html>

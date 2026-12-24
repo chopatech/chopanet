@@ -1,4 +1,4 @@
-import {routerSpeed} from './router-speed.js';
+import {routerSpeed,speedSetup,payload} from './router-speed.js';
 import { subscribe } from './topology-live.js';
 export { TopologyLive } from './topology-live.js';
 import { networkMap } from './network-map.js';
@@ -697,6 +697,7 @@ const ops = operations({J,E,first,all,run,sha,encrypt,decrypt,rand,hex,phoneTZ,s
 const suite = managementSuite({J,E,first,all,run,ros,sha,hex,rand,decrypt,encrypt,phoneTZ,str,checkPw,getSet});
 const mapModule=networkMap({J,E,first,all,run,ros,hmac,hex,str});
 const routes = [
+  ...["GET","PUT"].map(method=>[method,/^\/api\/ops\/router-speed-config$/,speedSetup({J,E,first,run}),ADM]),
   ...["GET","POST"].map(method=>[method,/^\/api\/ops\/router-speed$/,routerSpeed({J,E,first,run,ros}),method==="POST"?[...ADM,"technician"]:[...ADM,"manager","technician","cashier"]]),
   ...mapModule.routes,
   ...suite.routes,
@@ -721,7 +722,8 @@ export default {
     const p = new URL(req.url).pathname.replace(/(.)\/$/, '$1');
     try {
       if(p==='/api/network-map/live')return await subscribe(req,env,authUser);
-      if(p==='/api/ops/router-speed-version' && req.method==='GET')return J({source:'RouterOS-only-v16'});
+      if(p.startsWith('/api/ops/router-probe/'))return await payload(req,env);
+      if(p==='/api/ops/router-speed-version' && req.method==='GET')return J({source:'RouterOS-only-v20'});
       if(p.startsWith('/api/ops/browser-speed/'))return E('Browser Speed Test disabled. Reload ChopaNet for RouterOS.',410);
       for (const [m, re, fn, auth] of routes) {
         const x = m === req.method && re.exec(p); if (!x) continue;

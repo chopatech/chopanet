@@ -112,7 +112,7 @@ function renderOps(o){
   set('probe-ping',usable&&Number.isFinite(p.ping_ms)?fmt(p.ping_ms)+' ms':'—');
   set('probe-jitter',usable&&Number.isFinite(p.jitter_ms)?fmt(p.jitter_ms)+' ms':'—');
   set('probe-loss',usable&&Number.isFinite(p.loss_pct)?fmt(p.loss_pct)+'%':'—');
- $('speed-launch').textContent='Live speed ↗';
+ $('speed-launch').textContent='Speed Test ↗';
 }
 async function refresh(){
   if(!token||busy)return;busy=true;$('refresh').disabled=true;
