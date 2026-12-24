@@ -40,14 +40,14 @@
       <div id="err" class="error" role="alert" hidden></div>
       <section class="kpis" aria-label="Network summary">
         <article class="panel kpi"><div class="kpi-head"><span>ACTIVE SESSIONS</span><span class="symbol teal">◉</span></div><div class="metric" id="users">—</div><div class="kpi-foot"><span>Hotspot <b id="hot">—</b></span><span>PPPoE <b id="ppp">—</b></span></div></article>
-        <article class="panel kpi"><div class="kpi-head"><span>SPEED TEST · DOWNLOAD</span><span class="symbol teal">↓</span></div><div class="metric"><span id="native-down">—</span><small>Mbps</small></div><div class="kpi-foot">Hiki kifaa → ChopaNet · 60s</div></article>
-        <article class="panel kpi"><div class="kpi-head"><span>SPEED TEST · UPLOAD</span><span class="symbol blue">↑</span></div><div class="metric"><span id="native-up">—</span><small>Mbps</small></div><div class="kpi-foot">Hiki kifaa → ChopaNet · 60s</div></article>
+        <article class="panel kpi"><div class="kpi-head"><span>SPEED TEST · DOWNLOAD</span><span class="symbol teal">↓</span></div><div class="metric"><span id="native-down">—</span><small>Mbps</small></div><div class="kpi-foot">Router ya ofisini → BTest</div></article>
+        <article class="panel kpi"><div class="kpi-head"><span>SPEED TEST · UPLOAD</span><span class="symbol blue">↑</span></div><div class="metric"><span id="native-up">—</span><small>Mbps</small></div><div class="kpi-foot">Router ya ofisini → BTest</div></article>
         <article class="panel kpi"><div class="kpi-head"><span>ROUTERS ONLINE</span><span class="symbol green">⌘</span></div><div class="metric" id="routers">—</div><div class="kpi-foot"><span><i class="tiny-dot green-dot"></i> <b id="online-count">—</b> online</span><span><i class="tiny-dot red-dot"></i> <b id="offline-count">—</b> offline</span></div></article>
         <article class="panel kpi alert-kpi"><div class="kpi-head"><span>FAILED PAYMENTS</span><span class="symbol amber">!</span></div><div class="metric" id="failed-count">—</div><div class="kpi-foot">Recent alerts · <a href="dashboard.html#tx">Transactions ↗</a></div></article>
       </section>
       <div class="middle">
         <section class="panel health speed-health" id="speed-panel" aria-labelledby="health-title">
-          <div class="panel-heading"><div><h2 id="health-title">Live Speed Test</h2><p>Full Test kila dakika · hadi MB 105</p></div><span class="section-tag live-pill" id="live-state">READY</span></div>
+          <div class="panel-heading"><div><h2 id="health-title">RouterOS · v16</h2><p>MikroTik · Hutumia bandwidth ya wateja</p></div><span class="section-tag live-pill" id="live-state">READY</span></div>
           <div class="gauge-wrap speedometer-wrap">
             <div class="meter speed-dial" id="speed-dial" role="img" aria-label="Speedometer: no measurement yet">
               <div class="dial-track" aria-hidden="true"></div>
@@ -59,11 +59,11 @@
               </div>
             <span class="speed-phase" id="speed-phase">READY TO TEST</span>
           </div>
-          <div class="speed-test-actions"><button class="button accent" type="button" id="native-start" hidden>▶ Full Test</button><button class="button" type="button" id="live-toggle">Pause</button><button class="button" type="button" id="native-cancel" hidden>Cancel</button></div>
+          <div class="speed-test-actions"><button class="button accent" type="button" id="native-start">Pima sasa</button><button class="button" type="button" id="live-toggle">Auto · 60s</button><button class="button" type="button" id="native-cancel" hidden>Cancel</button></div>
           <div class="test-progress" role="progressbar" aria-label="Speed Test progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="native-progress"></i></div>
           <div class="speed-status" id="native-status" role="status" aria-live="polite">Inasubiri kipimo cha kwanza.</div>
-          <div class="test-clock" id="native-time">Hiki kifaa → ChopaNet</div>
-          <div class="speed-next" id="live-next" role="timer" aria-live="off">Full Test inaanza…</div>
+          <div class="test-clock" id="native-time">Router ya ofisini</div>
+          <div class="speed-next" id="live-next" role="timer" aria-live="off"></div>
           <div class="speed-latency"><span>Ping <b id="native-ping">—</b> ms</span><span>Jitter <b id="native-jitter">—</b> ms</span></div>
           <div class="router-mini-heading"><b>Router availability</b><strong id="availability">—</strong></div>
           <div class="stats router-mini">
@@ -105,13 +105,13 @@
         <section class="panel devices-panel" id="devices-panel">
           <div class="panel-heading"><div><h2>Router health</h2><p>CPU, memory & active sessions</p></div><a href="dashboard.html#status">Details ↗</a></div>
           <div class="device-scroll"><table><thead><tr><th>DEVICE</th><th>STATUS</th><th>CPU</th><th>RAM</th><th>SESSIONS</th></tr></thead><tbody id="devices"><tr><td colspan="5" class="empty">Inasubiri taarifa za router</td></tr></tbody></table></div>
-          <div class="integration"><span>Internet quality <small id="probe-name"></small></span><b id="probe-live">Probe required</b></div><div class="integration quality-metrics"><span>Ping <b id="probe-ping">—</b></span><span>Jitter <b id="probe-jitter">—</b></span><span>Loss <b id="probe-loss">—</b></span></div><div class="integration"><span>Office Speed · monitoring agent <small id="office-speed-noc"></small></span><a id="speed-launch" href="operations.html?v=10#speed">Live speed ↗</a></div>
+          <div class="integration"><span>Internet quality <small id="probe-name"></small></span><b id="probe-live">Probe required</b></div><div class="integration quality-metrics"><span>Ping <b id="probe-ping">—</b></span><span>Jitter <b id="probe-jitter">—</b></span><span>Loss <b id="probe-loss">—</b></span></div><div class="integration"><span>Router ya ofisini <small id="office-speed-noc"></small></span><a id="speed-launch" href="operations.html?v=10#speed">Live speed ↗</a></div>
         </section>
       </div>
       <footer><span><i class="tiny-dot green-dot"></i> ChopaNet Network Operations</span><span>Live router data · alerts · Tanzania (EAT)</span></footer>
     </main>
   </div>
 </div>
-<script src="js/noc.js?v=8" defer></script>
-<script src="js/native-speed.js?v=9-autotimer" defer></script>
+<script src="js/noc.js?v=router16" defer></script>
+<script src="js/router-only-v16.js" defer></script>
 </body></html>

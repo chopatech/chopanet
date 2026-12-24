@@ -112,7 +112,6 @@ function renderOps(o){
   set('probe-ping',usable&&Number.isFinite(p.ping_ms)?fmt(p.ping_ms)+' ms':'—');
   set('probe-jitter',usable&&Number.isFinite(p.jitter_ms)?fmt(p.jitter_ms)+' ms':'—');
   set('probe-loss',usable&&Number.isFinite(p.loss_pct)?fmt(p.loss_pct)+'%':'—');
-  const speed=o?.officeSpeed;set('office-speed-noc',speed?.status==='ok'?(Date.now()-speed.measured_at<15000?' · Last ':' · STALE ')+ '↓ '+fmt(speed.download_mbps)+' ↑ '+fmt(speed.upload_mbps)+' Mbps · '+eat.format(new Date(speed.measured_at)):(speed?' · Last test failed':o?' · No agent result yet':' · API unavailable'));
  $('speed-launch').textContent='Live speed ↗';
 }
 async function refresh(){

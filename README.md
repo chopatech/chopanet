@@ -1,3 +1,5 @@
+**Speed Test ya NOC na Operations imebadilika. Tumia ROUTER-SPEED-SW.txt ndani ya ZIP badala ya maelekezo ya zamani ya kasi hapa.**
+
 # Chopanet on Cloudflare Workers
 
 One Worker = API (D1 database) + static UI from `/public`.

@@ -100,98 +100,6 @@ def probe(target, allowed):
         row["note"]="; ".join(filter(None,[row["note"],note]))[:200]
     return row
 
-def office_speed(server_file):
-    # This file is maintained by the local administrator, never populated from cloud commands.
-    try:
-        with open(server_file, encoding="utf-8") as handle:
-            servers=json.load(handle)
-        if not isinstance(servers,list) or len(servers)!=1 or servers[0].get("id")!=1:
-            raise ValueError("One approved server, id 1, required")
-        url=urlparse(servers[0]["server"])
-        if url.scheme!="https" or not url.hostname or url.username or url.password:
-            raise ValueError("HTTPS backend required")
-        r=cmd(["librespeed-cli","--local-json",server_file,"--server","1","--simple","--telemetry-level","disabled"],timeout=120)
-        if r.returncode:raise ValueError("LibreSpeed CLI failed")
-        text=r.stdout+"\n"+r.stderr
-        pats={"download_mbps":r"Download rate:\s*([\d.]+)\s*Mbps","upload_mbps":r"Upload rate:\s*([\d.]+)\s*Mbps","ping_ms":r"Ping:\s*([\d.]+)\s*ms","jitter_ms":r"Jitter:\s*([\d.]+)\s*ms"}
-        data={k:float(re.search(pattern,text,re.I).group(1)) for k,pattern in pats.items()}
-        return {"status":"ok",**data}
-    except (OSError,ValueError,KeyError,AttributeError,subprocess.TimeoutExpired):
-        return {"status":"failed"}
-
-def native_speed(base, token):
-    """Measure office -> same ChopaNet origin. Bounded short samples, no external server."""
-    root=base+"/api/ops/browser-speed/"
-    try:
-        deadline=time.monotonic()+10
-        session_start=time.monotonic()
-        session=request(base,token,"/api/ops/browser-speed/start?mode=office",{},timeout=4).get("session")
-        start_rtt=(time.monotonic()-session_start)*1000
-        if not isinstance(session,str) or len(session)>512:raise ValueError("Invalid session")
-        def transfer(route,size=0,upload=False):
-            remaining=deadline-time.monotonic()
-            if remaining<=0:raise TimeoutError("Quick test deadline")
-            data=os.urandom(size) if upload else None
-            req=urllib.request.Request(root+route,data=data,headers={"X-Chopa-Speed-Session":session,"Cache-Control":"no-store","Content-Type":"application/octet-stream"})
-            with OPENER.open(req,timeout=min(4,remaining)) as response:
-                if upload or not size:
-                    obj=json.loads(response.read(4096))
-                    if upload and obj.get("bytes")!=size:raise ValueError("Incomplete upload")
-                    if not upload and obj.get("ok") is not True:raise ValueError("Invalid ping")
-                    return size
-                count=0
-                while True:
-                    if time.monotonic()>deadline:raise TimeoutError("Quick test deadline")
-                    buf=response.read(min(65536,size-count+1))
-                    if not buf:break
-                    count+=len(buf)
-                    if count>size:raise ValueError("Excess download")
-                if count!=size:raise ValueError("Incomplete download")
-                return count
-        pings=[start_rtt]
-        rates={"download":[],"upload":[]}
-        for i,name in enumerate(("ping","download","ping","upload","ping")*2):
-            time.sleep(max(0,session_start+i-time.monotonic()))
-            t=time.monotonic()
-            if t>=deadline:break
-            if name=="ping":
-                transfer(f"ping?part={len(pings)-1}")
-                pings.append((time.monotonic()-t)*1000)
-            else:
-                size=131072 if name=="download" else 65536
-                transfer(f"{name}?part={len(rates[name])+1}&bytes={size}",size,name=="upload")
-                rates[name].append(max(time.monotonic()-t,.001))
-        time.sleep(max(0,deadline-time.monotonic()))
-        def average(name,size):
-            durations=rates[name]
-            if not durations:raise ValueError("Incomplete cycle")
-            return round(size*8*len(durations)/sum(durations)/1e6,3)
-        d,u=average("download",131072),average("upload",65536)
-        return {"status":"ok","download_mbps":d,"upload_mbps":u,"ping_ms":round(sum(pings)/len(pings),3),"jitter_ms":round(sum(abs(a-b) for a,b in zip(pings,pings[1:]))/(len(pings)-1),3)}
-    except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError) as e:
-        print("Native office speed failed:",type(e).__name__,flush=True)
-        return {"status":"failed"}
-
-def speed_loop(base,token,interval,mode,server_file):
-    def report(result):
-        try:
-            request(base,token,"/api/ops/agent/speed",result,timeout=4)
-            print("Office speed test:",result["status"],flush=True)
-        except Exception as e:
-            print("Office speed reporting failed:",type(e).__name__,flush=True)
-    # Independent background thread: ongoing ICMP/SNMP probes never wait for speed tests.
-    while True:
-        start=time.monotonic()
-        try:
-            result=native_speed(base,token) if mode=="chopanet" else office_speed(server_file)
-            if mode=="chopanet":
-                threading.Thread(target=report,args=(result,),daemon=True).start()
-            else:report(result)
-        except Exception as e:
-            print("Office speed test failed:",type(e).__name__,flush=True)
-        remaining=interval-(time.monotonic()-start)
-        if remaining>0:time.sleep(remaining)
-
 def watch_infrastructure(base,token,allowed,get_targets):
     # Keep slow non-AP probes out of the path for urgent reports.
     last={}
@@ -308,15 +216,7 @@ def main():
     if not allowed or any(n.version!=4 or n.prefixlen<16 for n in allowed):
         raise SystemExit("Configure narrow ALLOWED_TARGETS (IPv4, /16 or narrower).")
     interval=max(5,int(os.environ.get("POLL_SECONDS","5")))
-    speed_interval=int(os.environ.get("SPEEDTEST_INTERVAL_SECONDS","10"))
-    speed_mode=os.environ.get("SPEEDTEST_MODE","chopanet").lower()
-    if speed_mode not in ("chopanet","librespeed"):raise SystemExit("Invalid SPEEDTEST_MODE")
-    speed_file=os.environ.get("SPEEDTEST_SERVER_FILE",os.path.join(os.path.dirname(__file__),"speedtest-server.json"))
-    if speed_mode=="chopanet" and speed_interval>0:speed_interval=10
-    minimum=10 if speed_mode=="chopanet" else 3600
-    if speed_interval>=minimum:
-        threading.Thread(target=speed_loop,args=(base,token,speed_interval,speed_mode,speed_file),daemon=True).start()
-    elif speed_interval!=0:print("Speed test off: interval must be >=",minimum,flush=True)
+    # Only RouterOS can measure throughput.
     priority=[]
     changed=threading.Event()
     refreshed=0

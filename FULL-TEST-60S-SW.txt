@@ -1,3 +1,5 @@
+**Speed Test ya NOC na Operations imebadilika. Tumia ROUTER-SPEED-SW.txt ndani ya ZIP badala ya maelekezo ya zamani ya kasi hapa.**
+
 ChopaNet • Full Test ya moja kwa moja • v9-autotimer
 
 Fungua ZIP katika folder jipya. Fungua CMD ndani ya chopanet-main

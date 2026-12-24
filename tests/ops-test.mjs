@@ -37,9 +37,8 @@ await denied(401,'/ops/agent/targets','GET',undefined,0,'ab'.repeat(32));
 await denied(404,'/ops/devices/1','DELETE',undefined,2);
 await ok('/ops/agent/report','POST',{samples:[{id:1,ping_ms:1.5,jitter_ms:.3,loss_pct:0,snmp_state:'ok',sysname:'OLT',uptime:'10 days'},{id:2,ping_ms:22,jitter_ms:3,loss_pct:0}]},0,token);
 const samples=await ok('/ops/devices/1/history');assert.equal(samples.length,1);assert.equal(samples[0].ping_ms,1.5);
-await ok('/ops/agent/speed','POST',{status:'ok',download_mbps:245,upload_mbps:235,ping_ms:18,jitter_ms:1},0,token);
-await denied(429,'/ops/agent/speed','POST',{status:'failed'},0,token);
-let o=await ok('/ops/overview');assert.equal(o.officeSpeed.download_mbps,245);assert.equal(o.devices[0].status,'online');
+await denied(410,'/ops/agent/speed','POST',{status:'ok',download_mbps:245,upload_mbps:235,ping_ms:18,jitter_ms:1},0,token);
+let o=await ok('/ops/overview');assert.equal(o.officeSpeed,null);assert.equal(o.devices[0].status,'online');
 assert.equal((await ok('/ops/overview','GET',undefined,2)).devices.length,0);
 await ok('/ops/technicians','POST',{name:'Fundi test',phone:'0712345678',area:'Kibaha'});
 const ticket=await ok('/ops/support/1','POST',{customer:'Test customer',phone:'0712345678',subject:'Slow',body:'Connection slow'},0,null,{'CF-Connecting-IP':'192.0.2.1'});assert(ticket.reference.startsWith('SUP-'));
@@ -86,67 +85,13 @@ assert.equal(db.prepare("SELECT COUNT(*) n FROM ops_events WHERE event_key='paym
 const schedule=async()=>{const ctx={jobs:[],waitUntil(p){this.jobs.push(p);}};await worker.scheduled({},env,ctx);await Promise.allSettled(ctx.jobs);};
 await schedule();const n=sent;assert(n>1,'scheduler did not deliver');await schedule();assert.equal(sent,n,'duplicate notification');
 assert.equal((await ok('/ops/deliveries')).filter(x=>x.state==='accepted').length>0,true);
-console.log('PASS: tenant isolation, auth, device ingest/history, optional speed results, public support, work assignment, guarded inventory, encrypted settings, notification test + deduplication, existing failed-payment webhook.');
+console.log('PASS: tenant isolation, auth, device ingest/history, disabled computer probes, public support, work assignment, guarded inventory, encrypted settings, notification test + deduplication, existing failed-payment webhook.');
 
-// In-app binary speed probe. Real handler, token permissions and exactly-once byte caps.
-// No external HTTP calls are made by the native test.
-await denied(401,'/ops/browser-speed/start','POST',{},0);
-const speedSession=await ok('/ops/browser-speed/start','POST',{});
-assert(speedSession.session.includes('.'));
-await denied(429,'/ops/browser-speed/start','POST',{});
-async function speedCall(route,{method='GET',body,token=speedSession.session}={}){
- const headers={'X-Chopa-Speed-Session':token};
- if(body)headers['Content-Type']='application/octet-stream';
- return worker.fetch(new Request('https://test.invalid/api/ops/browser-speed/'+route,{method,headers,body}),env,{waitUntil(){}});
-}
-assert.equal((await speedCall('ping?part=0',{token:'invalid'})).status,401);
-assert.equal((await speedCall('ping?part=0')).status,200);
-assert.equal((await speedCall('ping?part=0')).status,409);
-assert.equal((await speedCall('ping?part=9')).status,400);
-assert.equal((await speedCall('download?part=0&bytes=1048577')).status,413);
-const received=await speedCall('download?part=0&bytes=65536');assert.equal(received.status,200);assert.equal((await received.arrayBuffer()).byteLength,65536);assert(received.headers.get('Cache-Control').includes('no-store'));
-const downloadFull=await speedCall('download?part=1&bytes=16777216');assert.equal(downloadFull.status,200);assert.equal((await downloadFull.arrayBuffer()).byteLength,16777216);
-assert.equal((await speedCall('download?part=1&bytes=65536')).status,409);
-const data=new Uint8Array(65536);data.fill(255);
-const upload=await speedCall('upload?part=0&bytes=65536',{method:'POST',body:data});assert.equal(upload.status,200);assert.equal((await upload.json()).bytes,65536);
-assert.equal((await speedCall('upload?part=1&bytes=8388609',{method:'POST',body:data})).status,413);
-assert.equal((await speedCall('upload?part=1&bytes=65537',{method:'POST',body:data})).status,400);
-assert(!(await ok('/ops/overview')).events.some(x=>x.message==='Browser speed test quota'));
-console.log('PASS: in-app speed session, authentication, per-minute start quota, signed token, replay protection, binary download/upload sizes, oversize rejection, hidden quota records.');
-
-await denied(401,'/ops/browser-speed/health','GET',undefined,0);
-assert.equal((await ok('/ops/browser-speed/health')).ok,true);
-const auto=await ok('/ops/browser-speed/start?mode=auto','POST',{});
-assert.equal(auto.maxDownloadBytes,262144);
-assert.equal(auto.maxUploadBytes,131072);
-await denied(429,'/ops/browser-speed/start?mode=auto','POST',{});
-assert.equal((await speedCall('download?part=1&bytes=131073',{token:auto.session})).status,413);
-assert.equal((await speedCall('upload?part=1&bytes=65537',{method:'POST',body:data,token:auto.session})).status,413);
-await denied(401,'/ops/browser-speed/start?mode=office','POST',{});
-const office=await ok('/ops/browser-speed/start?mode=office','POST',{},0,token);
-assert.equal((await speedCall('ping?part=0',{token:office.session})).status,200);
-assert.equal((await speedCall('download?part=1&bytes=131073',{token:office.session})).status,413);
-await denied(429,'/ops/browser-speed/start?mode=office','POST',{},0,token);
-assert.equal((await ok('/ops/speed-history')).length,1);
-assert.equal((await speedCall('download?part=3&bytes=65536',{token:auto.session})).status,400);
-assert.equal((await speedCall('ping?part=6',{token:auto.session})).status,400);
-// Advance wall clock exactly 10 seconds; both quick sessions and office report must be permitted.
-const realNow=Date.now,future=Date.now()+10000;
-Date.now=()=>future;
-try{
- const later=await ok('/ops/browser-speed/start?mode=auto','POST',{});
- assert.notEqual(later.session,auto.session);
- await ok('/ops/browser-speed/start?mode=office','POST',{},0,token);
- await ok('/ops/agent/speed','POST',{status:'ok',download_mbps:100,upload_mbps:50,ping_ms:20,jitter_ms:2},0,token);
- assert.equal((await ok('/ops/speed-history')).length,2);
- const deviceReport=await ok('/ops/agent/report','POST',{samples:[{id:1,ping_ms:2.5,jitter_ms:.4,loss_pct:0,snmp_state:'ok',sysname:'OLT',uptime:'10 days'}]},0,token);
- assert.equal(deviceReport.accepted,1);
- const recentDevice=await ok('/ops/devices/1/history');assert.equal(recentDevice.at(-1).ping_ms,2.5);
- assert.equal(db.prepare('SELECT COUNT(*) n FROM ops_samples WHERE device_id=1').get().n,1,'routine device history should be downsampled');
- await denied(429,'/ops/agent/speed','POST',{status:'failed'},0,token);
-}finally{Date.now=realNow;}
-assert.equal((await ok('/ops/speed-history','GET',undefined,2)).length,0);
-console.log('PASS: live health auth, automatic mode limits, office token isolation and quota, tenant-scoped speed history.');
+for(const mode of ['auto','manual','office']) await denied(410,'/ops/browser-speed/start?mode='+mode,'POST',{});
+for(const route of ['health','ping','download'])await denied(410,'/ops/browser-speed/'+route);
+await denied(410,'/ops/browser-speed/upload','POST',{});
+assert.deepEqual(await ok('/ops/speed-history'),[]);
+assert.equal((await ok('/ops/router-speed-version','GET',undefined,0)).source,'RouterOS-only-v16');
 const messages=[];
 const {TopologyLive}=await import('../src/worker.js');
 const hub=new TopologyLive({getWebSockets:()=>[{send:m=>messages.push(m)}]});

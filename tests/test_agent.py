@@ -59,32 +59,7 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(agent.resolve("192.168.88.1",[ipaddress.ip_network("192.168.88.0/24")]),"192.168.88.1")
         with self.assertRaises(ValueError):agent.resolve("127.0.0.1",[ipaddress.ip_network("127.0.0.0/24")])
         with self.assertRaises(ValueError):agent.resolve("192.168.99.1",[ipaddress.ip_network("192.168.88.0/24")])
-    def test_native_office_speed(self):
-        calls=[]
-        class FakeOpener:
-            def open(self,req,timeout):
-                assert req.full_url.startswith("https://chopanet.test/api/ops/browser-speed/")
-                url=urlparse(req.full_url);q=parse_qs(url.query);name=url.path.rsplit("/",1)[-1];calls.append(name)
-                if name=="start":
-                    assert q["mode"]==["office"]
-                    assert req.get_header("Authorization")=="Bearer "+("a"*64)
-                    return io.BytesIO(b'{"session":"test-session"}')
-                assert req.get_header("X-chopa-speed-session")=="test-session"
-                if name=="ping":return io.BytesIO(b'{"ok":true}')
-                n=int(q["bytes"][0])
-                if name=="download":
-                    assert n==131072
-                    return io.BytesIO(b"x"*n)
-                assert name=="upload" and n==65536 and len(req.data)==n
-                return io.BytesIO(json.dumps({"bytes":n}).encode())
-        with patch.object(agent,"OPENER",FakeOpener()):
-            result=agent.native_speed("https://chopanet.test","a"*64)
-        self.assertEqual(result["status"],"ok")
-        self.assertGreater(result["download_mbps"],0)
-        self.assertGreater(result["upload_mbps"],0)
-        self.assertEqual(calls.count("ping"),6)
-        self.assertEqual(calls.count("download"),2)
-        self.assertEqual(calls.count("upload"),2)
-        with patch.object(agent,"request",side_effect=ValueError("unavailable")):
-            self.assertEqual(agent.native_speed("https://chopanet.test","a"*64)["status"],"failed")
+    def test_no_computer_probe(self):
+        for name in ('native_speed','office_speed','speed_loop'):
+            self.assertFalse(hasattr(agent,name))
 if __name__=="__main__":unittest.main()

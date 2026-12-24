@@ -1,3 +1,0 @@
-[
-  {"id":1,"name":"ChopaNet external LibreSpeed","server":"https://speedtest.example.com/backend/","dlURL":"garbage.php","ulURL":"empty.php","pingURL":"empty.php","getIpURL":"getIP.php"}
-]

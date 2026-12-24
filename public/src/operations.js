@@ -22,7 +22,7 @@ async function overview({env,user}){
  const tickets=await first(env,"SELECT COUNT(*) total,SUM(CASE WHEN status IN ('open','in_progress') THEN 1 ELSE 0 END) open FROM ops_tickets WHERE org_id=?",org);
  const stock=await first(env,'SELECT COUNT(*) total,SUM(CASE WHEN quantity<=minimum THEN 1 ELSE 0 END) low FROM ops_stock WHERE org_id=?',org);
  const notices=await all(env,"SELECT kind,message,created_at FROM ops_events WHERE org_id=? AND event_key NOT LIKE 'browser-speed:%' AND created_at>=datetime('now','-1 day') ORDER BY id DESC LIMIT 15",org);
- const officeSpeed=await first(env,'SELECT status,measured_at,download_mbps,upload_mbps,ping_ms,jitter_ms FROM ops_speed_results WHERE org_id=? ORDER BY measured_at DESC LIMIT 1',org);
+ const officeSpeed=null;
  return J({officeSpeed,config:{speed_url:c.speed_url,agent_configured:!!c.agent_hash,sms_enabled:!!c.sms_enabled,telegram_enabled:!!c.telegram_enabled},devices,tickets:{total:tickets.total,open:tickets.open||0},stock:{total:stock.total,low:stock.low||0},events:notices.map(v=>({...v,message:mask(v.message)}))});
 }
 async function configGet({env,user}){return J(publicConfig(await config(env,user.org)));}
@@ -111,18 +111,8 @@ async function apLink({req,env,body:b,ctx}){
  }
  return J({ok:true,id:d.id,status});
 }
-async function speedHistory({env,user}){
- return J((await all(env,'SELECT status,measured_at,download_mbps,upload_mbps,ping_ms,jitter_ms FROM ops_speed_results WHERE org_id=? ORDER BY measured_at DESC LIMIT 96',user.org)).reverse());
-}
-async function agentSpeed({req,env,body:b}){
- const a=await agentAuth(req,env);if(!a)return E('Unauthorized agent',401);
- if(!['ok','failed'].includes(b?.status))return E('Invalid speed result');
- const d=metric(b.download_mbps,100000),u=metric(b.upload_mbps,100000),p=metric(b.ping_ms,60000),j=metric(b.jitter_ms,60000);
- if(b.status==='ok'&&[d,u,p,j].some(v=>v===null))return E('Missing measured speed values');
- const now=Date.now();
- const inserted=await run(env,'INSERT INTO ops_speed_results(org_id,measured_at,status,download_mbps,upload_mbps,ping_ms,jitter_ms) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM ops_speed_results WHERE org_id=? AND measured_at>?)',a.org_id,now,b.status,b.status==='ok'?d:null,b.status==='ok'?u:null,b.status==='ok'?p:null,b.status==='ok'?j:null,a.org_id,now-3000);
- return inserted.meta.changes?J({ok:true}):E('Speed report too frequent',429);
-}
+async function speedHistory(){return J([]);}
+async function agentSpeed(){return E('Computer speed reports disabled. Use RouterOS.',410);}
 async function deviceList({env,user}){return J((await all(env,'SELECT * FROM ops_devices WHERE org_id=? AND active=1 ORDER BY name',user.org)).map(d=>({...d,status:stateOf(d)})));}
 async function deviceSave({env,user,body:b,params,ctx}){
  const name=requireText(b?.name,80),kind=b?.kind,host=s(b?.host,253);

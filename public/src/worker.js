@@ -1,9 +1,10 @@
+import {routerSpeed} from './router-speed.js';
 import { subscribe } from './topology-live.js';
 export { TopologyLive } from './topology-live.js';
 import { networkMap } from './network-map.js';
 import { managementSuite } from './suite.js';
 import { operations } from './operations.js';
-import { browserSpeed } from './browser-speed.js';
+
 // Chopanet — Cloudflare Worker API (D1 + Web Crypto). Static UI is served from /public by the assets binding.
 const J = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 const E = (m, s = 400) => J({ error: m }, s);
@@ -692,10 +693,11 @@ async function reports({ env, user: { org }, url }) {
 }
 const ADM = ['owner', 'admin'], STAFF = ['owner', 'admin', 'manager', 'cashier'];
 const ops = operations({J,E,first,all,run,sha,encrypt,decrypt,rand,hex,phoneTZ,str});
-const speed = browserSpeed({J,E,run,first,authUser,sha,hmac,hex,rand,b64u,unb64u,te});
+
 const suite = managementSuite({J,E,first,all,run,ros,sha,hex,rand,decrypt,encrypt,phoneTZ,str,checkPw,getSet});
 const mapModule=networkMap({J,E,first,all,run,ros,hmac,hex,str});
 const routes = [
+  ...["GET","POST"].map(method=>[method,/^\/api\/ops\/router-speed$/,routerSpeed({J,E,first,run,ros}),method==="POST"?[...ADM,"technician"]:[...ADM,"manager","technician","cashier"]]),
   ...mapModule.routes,
   ...suite.routes,
   ...ops.routes,
@@ -719,8 +721,8 @@ export default {
     const p = new URL(req.url).pathname.replace(/(.)\/$/, '$1');
     try {
       if(p==='/api/network-map/live')return await subscribe(req,env,authUser);
-      // Dispatch binary uploads before the generic JSON body reader.
-      if(p.startsWith('/api/ops/browser-speed/'))return await speed.handle(req,env);
+      if(p==='/api/ops/router-speed-version' && req.method==='GET')return J({source:'RouterOS-only-v16'});
+      if(p.startsWith('/api/ops/browser-speed/'))return E('Browser Speed Test disabled. Reload ChopaNet for RouterOS.',410);
       for (const [m, re, fn, auth] of routes) {
         const x = m === req.method && re.exec(p); if (!x) continue;
         const c = { req, env, ctx, params: x.slice(1), url: new URL(req.url) };

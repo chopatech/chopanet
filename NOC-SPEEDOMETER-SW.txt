@@ -1,3 +1,5 @@
+**Speed Test ya NOC na Operations imebadilika. Tumia ROUTER-SPEED-SW.txt ndani ya ZIP badala ya maelekezo ya zamani ya kasi hapa.**
+
 CHOPANET NOC — SPEEDOMETER
 Mabadiliko kutoka chopanet-noc-live-speed-5-seconds.zip:
 - Gauge ya Live Speed Test imebadilishwa kuwa speedometer ya ChopaNet yenye mshale unaosogea.

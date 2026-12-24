@@ -20,7 +20,7 @@ async function load(auto=false){
  try{
   if(section==='overview'){const d=await Api.get('/ops/overview');if(serial!==loadId)return;D.config=d.config;renderOverview(d);}
   else if(section==='monitor'){const d=await Api.get('/ops/devices');if(serial!==loadId)return;D.devices=d;renderDevices();if(auto&&historyId&&!$('history-panel').hidden)await history(historyId,false);}
-  else if(section==='speed'){const d=await Api.get('/ops/overview');if(serial!==loadId)return;D.config=d.config;D.officeSpeed=d.officeSpeed;renderSpeed();}
+  else if(section==='speed'){const d=await Api.get('/ops/overview');if(serial!==loadId)return;D.config=d.config;renderSpeed();}
   else if(section==='support'||section==='technicians'){const [t,x]=await Promise.all([Api.get('/ops/tickets'),Api.get('/ops/technicians')]);if(serial!==loadId)return;D.tickets=t;D.techs=x;renderTickets();renderTech();}
   else if(section==='inventory'){const d=await Api.get('/ops/stock');if(serial!==loadId)return;D.stock=d;renderStock();}
   else if(section==='alerts'){const [c,d]=await Promise.all([Api.get('/ops/config'),Api.get('/ops/deliveries')]);if(serial!==loadId)return;D.config=c;renderAlertConfig(d,auto);}
@@ -37,7 +37,7 @@ function renderOverview(o){
 function renderDevices(){
  $('device-list').innerHTML=D.devices.length?D.devices.map(d=>'<tr><td><b>'+esc(d.name)+'</b><small>'+esc(d.kind)+' · '+esc(d.host)+'</small><small>'+esc(d.sysname||'')+' '+esc(d.uptime||'')+'</small></td><td>'+status(d.status)+'</td><td>'+status(d.status==='stale'&&d.snmp?'stale':d.snmp_state)+'</td><td>'+val(d.ping_ms,' ms')+'</td><td>'+val(d.jitter_ms,' ms')+'</td><td>'+val(d.loss_pct,'%')+'</td><td>'+esc(time(d.sampled_at))+'</td><td><div class="actions">'+btn('history',d.id,'History')+(isAdmin()?btn('edit-device',d.id,'Edit')+btn('delete-device',d.id,'Disable'):'')+'</div></td></tr>').join(''):empty(8,'Register a device and start the LAN monitoring agent.');
 }
-function renderSpeed(){const o=D.officeSpeed;for(const [id,k] of [['office-down','download_mbps'],['office-up','upload_mbps'],['office-ping','ping_ms']])$(id).textContent=o?.status==='ok'?val(o[k]):'—';$('office-speed-time').textContent=o?(Date.now()-o.measured_at<15000?'Latest office test ':'STALE office test ')+o.status+' · '+time(o.measured_at)+' EAT':'Washa monitoring agent ya ofisini kwa vipimo vya 24/7.';const u=D.config.speed_url;const l=$('run-speed');l.hidden=!u;if(u){try{const x=new URL(u);if(x.protocol!=='https:')throw Error();l.href=x.href;}catch{l.hidden=true;}}$('speed-status').textContent=u?'Optional external server configured.':'No optional LibreSpeed server configured.';if(isAdmin())$('speed-form').elements.speed_url.value=u||'';}
+function renderSpeed(){const u=D.config.speed_url;$('speed-status').textContent=u?'URL imehifadhiwa.':'Hakuna URL.';if(isAdmin())$('speed-form').elements.speed_url.value=u||'';}
 function renderTickets(){const filter=$('ticket-filter').value,rows=D.tickets.filter(t=>!filter||t.status===filter);
  $('ticket-list').innerHTML=rows.length?rows.map(t=>'<tr><td><b>'+esc(t.ref)+'</b>'+(t.unread?'<strong style="color:#be123c"> · Mpya</strong>':'')+'<small>'+esc(time(t.created_at))+' · '+esc(t.source)+'</small></td><td>'+esc(t.customer)+'<small>'+esc(t.phone)+'</small></td><td>'+esc(t.subject)+'<small>'+esc(t.priority)+'</small></td><td>'+status(t.status)+'</td><td>'+esc(t.technician||'Unassigned')+'</td><td>'+btn('ticket',t.id,'Manage')+'</td></tr>').join(''):empty(6,'No matching tickets.');
 }

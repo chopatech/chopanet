@@ -1,0 +1,26 @@
+ChopaNet | Speed Test ya router ya ofisini
+Maelekezo haya yanachukua nafasi ya maelekezo ya zamani ya Speed Test katika ZIP hii.
+
+1. Ndani ya Router Manager thibitisha kwamba Test Connection ya MikroTik ya ofisini inafaulu kupitia RouterOS v7 REST HTTPS. Andika ID, host na port yake. Akaunti yake ihusishe ruhusa ya test. Usifungue usimamizi wa router kwa umma ili kupima.
+
+2. Tumia MikroTik au CHR ya pili iliyo nje ya LAN, yenye njia ya Internet yenye kasi ya kutosha. Unaweza kuomba ISP akupe MikroTik Bandwidth Test server (BTest) yenye IPv4 na akaunti ya kupima. Tumia seva uliyopewa ruhusa kuitumia. Kwa seva yako, washa Bandwidth Server yenye authentication na ruhusu tu IP inayotoka ofisini. Tumia akaunti maalumu ya BTest yenye ruhusa ndogo. Usitumie nenosiri la admin. Hakikisha router ya ofisini inafikia seva hiyo kupitia WAN unayotaka kupima. Kwa ISP mbili, njia inayochaguliwa na routing ya MikroTik kwenda IP hiyo ndiyo inayopimwa. WAN selector ya grafu ya NOC haibadili njia ya kipimo.
+
+3. Kwa Worker iliyopo ya ChopaNet, hakiki jina la Worker na D1 kwenye wrangler.toml kabla ya deploy. Ndani ya [vars] ongeza mistari hii minne ukiweka thamani zako. IP na host hapa ni mifano tu.
+SPEED_ROUTER_ID = "1"
+SPEED_ROUTER_HOST = "router1.chopatech.com:80"
+BTEST_IP = "192.0.2.3"
+BTEST_USER = "probe"
+
+Host na port lazima zilingane kabisa na Router Manager, bila https:// au /rest. Tumia folder yenye wrangler.toml kwenye CMD. Hifadhi password kwa siri kwa amri hii na uiandike inapoulizwa.
+npx wrangler secret put BTEST_PASSWORD
+
+Kisha peleka toleo jipya kwa amri hii.
+npx wrangler deploy
+
+Usiweke password kwenye public au wrangler.toml. Inatumia ops_events ya ISP Operations iliyopo. Kama tayari una Operations inayofanya kazi, hakuna migration mpya. Kwa agent ya zamani weka SPEEDTEST_INTERVAL_SECONDS=0 kwenye mazingira ya agent kisha restart agent ili kipimo cha zamani kisitumie data.
+
+4. Fungua NOC au Operations → Speed Test. Owner, admin au technician abonyeze Pima sasa. Vipimo vya TCP vina sekunde 5 za download na 5 za upload pamoja na muda wa mawasiliano. Ping na jitter zinategemea majibu ya ICMP. Alama — inamaanisha hakuna kipimo halali. Hali hukaguliwa takriban kila sekunde 10 ukurasa ukionekana. Kipimo kimoja kwa dakika kinashirikiwa na kurasa zote. Historia ya ukurasa husafishwa ukipakia upya.
+
+5. Auto · 60s ni hiari. Kipimo kinaweza kutumia bandwidth kubwa na CPU ya router. Anza wakati matumizi ni madogo. Bonyeza Simamisha Auto kuzuia kipimo kinachofuata. Kasi inaonyesha uwezo kati ya router na seva hiyo wakati huo. CPU, matumizi ya wateja, njia na uwezo wa seva vinaweza kuathiri matokeo.
+
+6. Hakiki kwa kufungua dashboard kwa simu yenye data ya simu. Linganisha muda na namba za kipimo kwenye NOC na Operations. Katika mazingira ya majaribio pekee, router ikipoteza mawasiliano namba zitaondoka baada ya ukaguzi unaofuata. Hitilafu ya REST pia inaweza kusababisha hali hii hata router ikiwa inawaka.
