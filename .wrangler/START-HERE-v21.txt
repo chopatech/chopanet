@@ -1,0 +1,17 @@
+ChopaNet v21 | Network Topology
+
+1. Fungua ZIP kwenye folda mpya. Nakala hii ina mfumo mzima wa v20 na mwonekano mpya wa Network Topology. Speed Test bado inaonyesha RouterOS v20.
+2. Kama una mabadiliko mapya kwenye mfumo wako, unaweza kuhamisha faili hizi pekee ndani ya public kwenye mradi wako wa sasa.
+   network-map.html
+   css/network-map.css
+   js/network-map.js
+   js/earth.js
+3. Kwenye CMD ndani ya folda yenye wrangler.toml, hakiki jina la Worker na hifadhidata ya D1, kisha tumia
+   npx wrangler deploy
+4. Fungua https://chopatech.com/network-map.html?v=topo21 na bonyeza Ctrl + F5.
+5. Kitufe cha Earth husimamisha au kuanzisha mzunguko. Ukiwa na mpangilio wa kupunguza mwendo kwenye kifaa chako, bonyeza Earth kuanzisha mzunguko.
+
+Dunia inaashiria intaneti pale ambapo router inaonekana. Mzunguko si uthibitisho wa intaneti kupatikana. Mistari inayoangaza huonyesha njia za vifaa vilivyo online. Kasi ya mwanga haipimi Mbps. Router ina alama ya kifaa chenye port za Ethernet na AP ina alama ya mawimbi ya Wi-Fi. Bonyeza kifaa ili kuona maelezo. Hakuna vifaa vya mfano vilivyowekwa kwenye mfumo.
+
+Ramani ya nchi kavu imetokana na Natural Earth 1:110m Land (public domain), https://www.naturalearthdata.com/downloads/110m-physical-vectors/110m-land/
+Data imejumuishwa kwenye js/earth.js. Hakuna API key ya ramani inayohitajika.

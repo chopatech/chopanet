@@ -1,0 +1,13 @@
+ChopaNet RouterOS-only v17
+Extract into a NEW folder. Use CMD in chopanet-main, where wrangler.toml is located.
+This is a complete Worker based on the supplied ZIP. Merge any newer live changes first.
+
+1. Run node verify-router.mjs to check what chopatech.com serves. No password needed.
+2. Confirm the Worker name, D1 database and existing ENC_KEY. No new Worker variables are required for dashboard setup.
+   Check the Worker name and D1 binding before deployment. Keep secrets out of source files.
+3. Deploy from the configured directory with npx wrangler deploy using the correct Cloudflare account.
+4. Run node verify-router.mjs again. All four checks must pass. Close old tabs and press Ctrl+F5.
+5. As owner or admin open Operations > Speed Test > BTest. Confirm the selected office router, enter the external MikroTik BTest IPv4, username and password, and save. Press Pima sasa.
+   If the router or test server is unavailable the display must show dashes.
+   This version blocks browser test sessions and agent speed reports. Other monitoring remains available.
+   The verification script checks the deployed version only. A successful router test requires a working BTest peer.

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="sw"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ChopaNet NOC</title><meta name="theme-color" content="#102f83">
+<style>
+:root{--navy:#102f83;--blue:#3159dc;--orange:#ff851b;--bg:#f3f6fc;--card:#fff;--ink:#15213a;--muted:#66738c;--line:#e4eaf4;--green:#0a9b70;--red:#d83b4b;--amber:#bd7900}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:linear-gradient(110deg,#102f83,#3159dc);color:white;padding:18px 24px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.brand{font-size:21px;font-weight:900;letter-spacing:.02em}.brand span{color:#ff9b35}.sub{opacity:.8;font-size:12px;margin-top:3px}
+.actions{display:flex;gap:8px;align-items:center}button,a.btn{border:0;border-radius:9px;padding:10px 13px;font-weight:750;cursor:pointer;text-decoration:none;background:#fff;color:var(--navy)}
+main{max-width:1500px;margin:auto;padding:20px}.topline{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:16px;flex-wrap:wrap}.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:18px;box-shadow:0 5px 18px #183a7610;min-width:0}.metric small{display:block;color:var(--muted);font-weight:700}.metric strong{display:block;font-size:clamp(24px,3vw,36px);margin:7px 0 2px;letter-spacing:-.04em}.metric em{font-style:normal;color:var(--muted);font-size:12px}
+h2{font-size:17px;margin:0 0 14px}.section{margin-top:16px}.device{display:grid;grid-template-columns:1.3fr .8fr .8fr 1fr;gap:12px;align-items:center;padding:13px 0;border-top:1px solid var(--line)}.device:first-of-type{border-top:0}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:5px 9px;font-size:11px;font-weight:850;background:#e7f8f1;color:#087c59}.pill.off{background:#fff0f0;color:#c12c3c}.pill.warn{background:#fff6df;color:#946000}
+.dot{width:7px;height:7px;border-radius:50%;background:currentColor}.bar{height:7px;border-radius:99px;background:#edf1f8;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;background:linear-gradient(90deg,#3159dc,#0aa77b);width:0}
+.chart{height:160px;width:100%;display:block}.legend{display:flex;gap:15px;font-size:12px;color:var(--muted)}.legend b{color:var(--blue)}.legend span:last-child b{color:var(--orange)}
+.two{display:grid;grid-template-columns:1.4fr 1fr;gap:14px}.notice{padding:12px 14px;border-radius:10px;background:#fff6df;color:#795200;line-height:1.5;margin-top:12px;font-size:12px}
+footer{text-align:center;color:var(--muted);font-size:11px;padding:24px}.error{color:#b42335;background:#fff0f0;border:1px solid #ffd6da;padding:12px;border-radius:10px;display:none}
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:1fr}.device{grid-template-columns:1fr 1fr}.device .last{grid-column:1/-1}}
+@media(max-width:520px){header{padding:15px}main{padding:12px}.grid{gap:9px}.card{padding:13px}.metric strong{font-size:25px}.device{gap:7px}.brand{font-size:18px}}
+@media(min-width:1200px){body.kiosk main{max-width:none;padding:26px 34px}.kiosk .metric strong{font-size:44px}.kiosk .card{padding:22px}.kiosk h2{font-size:20px}}
+</style></head>
+<body><header><div><div class="brand">CHOPA<span>NET</span> · NOC</div><div class="sub">Network Operations Center · Live monitoring</div></div><div class="actions"><button id="kiosk">Big Screen</button><button id="refresh">Refresh</button><a class="btn" href="dashboard.html">Admin</a></div></header>
+<main><div class="topline"><div><b>Hali ya mtandao</b><div class="muted" id="updated">Inapakia taarifa...</div></div><span id="overall" class="pill warn">Inapakia</span></div>
+<div class="error" id="err"></div>
+<div class="grid">
+<div class="card metric"><small>ACTIVE USERS</small><strong id="users">—</strong><em>Hotspot + PPPoE</em></div>
+<div class="card metric"><small>DOWNLOAD</small><strong id="down">—</strong><em>Mbps · routers monitored</em></div>
+<div class="card metric"><small>UPLOAD</small><strong id="up">—</strong><em>Mbps · routers monitored</em></div>
+<div class="card metric"><small>ROUTERS ONLINE</small><strong id="routers">—</strong><em id="routerSub">—</em></div>
+</div>
+<div class="two section"><section class="card"><h2>Matumizi ya Bandwidth</h2><div class="legend"><span><b>●</b> Download</span><span><b>●</b> Upload</span></div><canvas class="chart" id="traffic"></canvas></section>
+<section class="card"><h2>Muhtasari wa watumiaji</h2><div style="display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)"><span>Hotspot users</span><b id="hot">—</b></div><div style="display:flex;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)"><span>PPPoE users</span><b id="ppp">—</b></div><div style="display:flex;justify-content:space-between;padding:12px 0"><span>Devices with errors</span><b id="errors">—</b></div><div class="notice">Takwimu za traffic zinatokana na tofauti ya counters za interface kati ya refresh. Kasi huonekana baada ya angalau vipimo viwili.</div></section></div>
+<section class="card section"><h2>Vifaa vya Router</h2><div id="devices" class="muted">Inasoma routers...</div></section>
+<section class="card section"><h2>Alerts na malipo yaliyoshindwa</h2><div id="alerts" class="muted">Hakuna taarifa mpya.</div></section>
+<section class="card section"><h2>Huduma zinazohitaji kuunganishwa</h2><div class="device"><b>GPON OLT / ONU</b><span class="pill warn">SNMP integration</span><span>Ports, ONU status, optical levels</span><span class="muted">Inahitaji SNMP/management access</span></div><div class="device"><b>Access Points</b><span class="pill warn">Controller/API</span><span>Client count, radio status</span><span class="muted">Inahitaji API ya brand/model</span></div><div class="device"><b>Internet quality</b><span class="pill warn">Probe needed</span><span>Ping, jitter, packet loss</span><span class="muted">Inahitaji probe/monitoring agent</span></div></section>
+</main><footer>ChopaNet NOC · Dashboard hujisasisha kila sekunde 15 · Data inategemea vifaa vilivyounganishwa.</footer>
+<script>
+const $=id=>document.getElementById(id), token=localStorage.getItem('chopa_token');
+if(!token)location.href='login.html';
+const history=[],previous=new Map();let busy=false;
+async function api(path){const r=await fetch('/api'+path,{headers:{Authorization:'Bearer '+token,'Cache-Control':'no-cache'},cache:'no-store'});const d=await r.json().catch(()=>({}));if(r.status===401){localStorage.removeItem('chopa_token');location.href='login.html';throw Error('Session imeisha');}if(!r.ok)throw Error(d.error||'API error');return d;}
+function fmt(n){return Number(n||0).toLocaleString('en-US',{maximumFractionDigits:1});}
+function draw(){const c=$('traffic'),ctx=c.getContext('2d'),w=c.clientWidth,h=c.clientHeight,ratio=devicePixelRatio||1;c.width=w*ratio;c.height=h*ratio;ctx.scale(ratio,ratio);ctx.clearRect(0,0,w,h);ctx.strokeStyle='#e9eef7';ctx.lineWidth=1;for(let i=1;i<4;i++){ctx.beginPath();ctx.moveTo(0,h*i/4);ctx.lineTo(w,h*i/4);ctx.stroke();}const max=Math.max(10,...history.flatMap(x=>[x.d,x.u]));[['d','#3159dc'],['u','#ff851b']].forEach(([k,col])=>{ctx.beginPath();ctx.strokeStyle=col;ctx.lineWidth=2.5;history.forEach((v,i)=>{const x=history.length<2?0:i/(history.length-1)*w,y=h-8-(v[k]/max)*(h-18);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();});}
+async function refresh(){if(busy)return;busy=true;try{const d=await api('/noc/summary');const notices=await api('/notifications').catch(()=>[]);$('alerts').innerHTML=notices.length?notices.slice(0,12).map(n=>`<div style="padding:10px 0;border-top:1px solid #e4eaf4"><b>${esc(n.text)}</b></div>`).join(''):'Hakuna alert kwa sasa.';$('err').style.display='none';$('users').textContent=fmt(d.activeUsers);$('hot').textContent=fmt(d.hotspotUsers);$('ppp').textContent=fmt(d.pppoeUsers);$('routers').textContent=`${d.onlineRouters}/${d.totalRouters}`;$('routerSub').textContent='Online / registered';$('errors').textContent=fmt(d.devices.reduce((n,x)=>n+x.errors.length,0));$('overall').className='pill '+(d.totalRouters&&d.onlineRouters===d.totalRouters?'':'off');$('overall').textContent=d.totalRouters&&d.onlineRouters===d.totalRouters?'NETWORK ONLINE':d.onlineRouters?'PARTIAL OUTAGE':'NO ROUTER ONLINE';
+let rx=0,tx=0;const now=Date.now();d.devices.forEach(r=>r.interfaces.forEach(i=>{const key=r.id+':'+i.name,old=previous.get(key);if(old&&now>old.t&&i.rx>=old.rx&&i.tx>=old.tx){const sec=(now-old.t)/1000;rx+=(i.rx-old.rx)*8/sec/1e6;tx+=(i.tx-old.tx)*8/sec/1e6;}previous.set(key,{rx:i.rx,tx:i.tx,t:now});}));
+$('down').textContent=rx.toFixed(1);$('up').textContent=tx.toFixed(1);history.push({d:rx,u:tx});if(history.length>36)history.shift();draw();
+$('devices').innerHTML=d.devices.length?d.devices.map(r=>{const mem=r.resources&&r.resources.totalMemory?Math.round((1-r.resources.freeMemory/r.resources.totalMemory)*100):null;return `<div class="device"><div><b>${esc(r.name)}</b><div class="muted">${esc(r.resources?.board||r.host)}</div></div><span class="pill ${r.status==='online'?'':'off'}">${r.status.toUpperCase()}</span><span>Hotspot ${r.hotspot.length} · PPPoE ${r.pppoe.length}</span><div class="last">${r.resources?`CPU ${r.resources.cpuLoad}% · RAM ${mem}%`:'Resource info unavailable'}${r.errors.length?`<div class="muted">${esc(r.errors.join(' | '))}</div>`:''}</div></div>`}).join(''):'Hakuna router iliyosajiliwa.';
+$('updated').textContent='Last updated: '+new Date(d.generatedAt).toLocaleString();}catch(e){$('err').textContent=e.message;$('err').style.display='block';}finally{busy=false;}}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+$('refresh').onclick=refresh;$('kiosk').onclick=()=>{document.body.classList.toggle('kiosk');if(!document.fullscreenElement)document.documentElement.requestFullscreen?.();else document.exitFullscreen?.();};window.addEventListener('resize',draw);refresh();setInterval(refresh,15000);
+</script></body></html>
