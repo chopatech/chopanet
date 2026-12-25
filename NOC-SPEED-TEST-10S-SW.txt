@@ -1,0 +1,22 @@
+**Speed Test ya NOC na Operations imebadilika. Tumia ROUTER-SPEED-SW.txt ndani ya ZIP badala ya maelekezo ya zamani ya kasi hapa.**
+
+CHOPANET — NOC LIVE SPEED TEST (10 SECONDS)
+
+Toleo hili linaendeleza chopanet-router-offline-fixed.zip. Linaweka native Speed Test ile ile ya Operations > Speed Test ndani ya Big Screen NOC.
+- Kadi za SPEED TEST DOWNLOAD na UPLOAD zinaonyesha Mbps halisi za quick test, si byte counters za MikroTik.
+- Duara la Live Speed Test linaonyesha awamu ya kipimo, Mbps (au ms wakati wa ping), progress, pause/resume, full test, ping na jitter.
+- Router availability % na online/offline/API errors/registered zinaendelea kuonekana chini ya duara.
+- WAN usage ya MikroTik (RX/TX) iko katika WAN traffic panel pamoja na chart na interface selector.
+- Office speed ya monitoring agent inaonekana tofauti; NOC browser test hupima kifaa kilichofungua NOC hadi ChopaNet server. Ili kupima ofisi ukiwa mbali, endesha monitoring-agent ya ofisini; browser ya simu yako haitapima line ya ofisini.
+- Mzunguko wa sekunde 10 una sampuli 2 za download, 2 za upload na 6 za ping. Mzunguko mpya huanza mara moja. Slow tests don't overlap; hidden page stops automatic transfers. Pause husimamisha automatic data transfers. Browser page zilizofunguliwa kwa account moja zinashare latest completed test kwenye browser hii; supported browsers use Web Locks to avoid overlapping tests. Server also rate limits.
+- Last results include timestamp. If a completed sample is older than 15s during active monitoring, NOC inaonyesha stale, si speed ya live. Quick test ni makadirio; Full Test ni ya kina na hutumia data zaidi.
+- Auto quick test ya 10s inaweza kutumia takriban 3.16 GiB/siku (ikiwa imewashwa 24/7), bila HTTP overhead; pause inapohitajika.
+
+UPDATE
+1. Backup mfumo wako na database. Extract ZIP mpya, fungua chopanet-main.
+2. Hakikisha wrangler.toml ina configuration na D1 ID yako ya awali. Kama migration ya Management Suite ilifanyika, hakuna migration mpya kwa update hii.
+3. Tumia npx wrangler deploy, kutoka folder hiyo.
+4. Fungua dashboard, Ctrl+F5, NOC Monitoring / Big Screen.
+5. Speed Test inaanza upya ikiwa Auto monitoring haija-pause. Bonyeza Resume ikiwa PAUSED. Confirm measured Mbps and timestamp.
+
+Majaribio: test ya DOM/API simulated kwa NOC na Operations native speed, API tests, legacy redirect fix, existing monitoring agent. Exact values zinategemea connection ya kifaa halisi. Live production deployment haijafanywa hapa.

@@ -1,0 +1,14 @@
+ChopaNet v20 | Kasi ya intaneti ya ofisini
+Maelekezo haya yanachukua nafasi ya maelekezo ya zamani ya Speed Test.
+
+Kivinjari hutuma amri ya kupima na kuonyesha matokeo. Worker huomba MikroTik ya ofisini ipakue data kupitia HTTPS kutoka APP_URL ya ChopaNet kwa /tool/fetch output=none. Data haijaandikwa kwenye diski ya router. Kila ombi la data hutumia kiungo cha muda cha matumizi mara moja. Hakuna data ya kipimo inayopakuliwa na simu au kompyuta inayoonyesha dashboard.
+
+Download ni makadirio ya Mbps kwa njia moja ya HTTPS kwenda ChopaNet. Tunahesabu ukubwa uliothibitishwa wa faili kwa muda kuanzia ombi la router kufika ChopaNet hadi jibu la kukamilika la RouterOS kurudi. Muda wa huduma na mawasiliano ya REST, CPU ya router, watumiaji wengine na njia ya ISP vinaweza kupunguza namba. Kwa ISP mbili, routing ya router huamua njia. Namba haiwakilishi jumla ya vifurushi vya ISP.
+
+Faili la kwanza ni MiB 1. Kwa njia yenye kasi zaidi, faili la pili lina ukubwa wa hadi MiB 48 na ndilo hutumika kuhesabu kasi. Auto huanza yenyewe ukifungua NOC au Operations → Speed Test na hurudia kila sekunde 60 ukurasa ukionekana. Ukificha tab, vipimo vipya husubiri mpaka urudi. Ukibonyeza Simamisha Auto, kipimo kinachoendelea kitamalizika. Fungua upya ukurasa au bonyeza Washa Auto ili kuendelea. Kila kipimo kinaweza kutumia hadi MiB 49 pamoja na mawasiliano ya ziada ya mtandao. Simamisha Auto linaposumbua wateja.
+
+Ping na jitter hutoka kwa router ikipata majibu ya ICMP. Grafu ya WAN inaonyesha matumizi yanayoendelea ya download na upload. Toleo hili halipimi uwezo wa juu wa upload.
+
+Ikiwa kipimo kinashindwa, hakiki Test Connection, ruhusa ya kutumia RouterOS /tool/fetch, DNS, saa ya MikroTik, vyeti vya HTTPS na kwamba APP_URL inafikiwa na router bila kuhitaji kuingia kwenye portal. Usizime uthibitishaji wa cheti. Toleo la RouterOS lazima lirudishe hali ya finished na kiasi cha data kilichopakuliwa. Mfumo hufuta namba router ikikosa mawasiliano katika ukaguzi unaofuata. Hakuna kipimo cha kivinjari kinachotumika badala yake.
+
+Ukipewa ERROR, andika msimbo pamoja na ukubwa wa faili. AUTH inahusu ruhusa za akaunti ya REST. MODE inahusu Fetch katika Device Mode. ROUTE inaonyesha ombi la faili halikufika. SIZE, COUNT au RESULT zinahusu uthibitisho wa kiasi au hali ya upakuaji. TIME inaonyesha muda wa kusubiri umekwisha. STORE inahusu kuhifadhi au kusoma taarifa ya kipimo. Router kuwa Online hakuthibitishi kwamba akaunti ya REST inaruhusiwa kutumia Fetch. Usitume nenosiri au tokeni.

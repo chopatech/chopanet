@@ -1,494 +1,190 @@
-# Smart21Brain — Frontend
+**Speed Test ya NOC na Operations imebadilika. Tumia ROUTER-SPEED-SW.txt ndani ya ZIP badala ya maelekezo ya zamani ya kasi hapa.**
 
-A modern, child-friendly education platform (video hub + digital library +
-games + courses + quizzes) built as a static, framework-free frontend
-(HTML5, CSS3, Bootstrap 5, vanilla ES6+ JS) that's structured to plug into
-a backend later.
+# Chopanet on Cloudflare Workers
 
-## What's built (Phase 1–12) — 31 pages
+One Worker = API (D1 database) + static UI from `/public`.
 
-- **Design system** — `css/style.css` (tokens, typography, buttons, cards,
-  navbar, hero, footer, floating actions, AI panel, game HUD, book reader,
-  quiz options, auth split-screen, dashboard widgets, pricing cards,
-  contact cards, admin sidebar layout, gallery/lightbox, **custom video
-  player**), `css/responsive.css`, `css/animations.css`.
-- **Marketing/content**: `index.html`, `about.html`, `subjects.html`,
-  `kids.html`, `cartoons.html`, `blog.html`, `blog-post.html`,
-  `pricing.html`, `contact.html`, `gallery.html` (working lightbox).
-- **Learning core**: `courses.html`/`course.html`, `videos.html`/
-  `video.html` (working custom player — see below), `library.html`/
-  `book.html` (working reader), `games.html`/`game.html` (working Addition
-  Race), `quiz.html` (working quiz engine). Filter buttons on `courses.html`,
-  `videos.html`, `library.html`, `blog.html` and `gallery.html` are all
-  functional (client-side show/hide by category).
-- **Accounts**: `login.html`/`register.html`/`forgot-password.html`/
-  `reset-password.html`, `profile.html`.
-- **Dashboards**: `dashboard.html` (student), `teachers.html`,
-  `parents.html`, `admin.html` — all four roles from the brief.
-- **JS** — `main.js`, `darkmode.js`, `search.js`, `voice-search.js`,
-  `ai-assistant.js`, `auth.js`, `games.js`, `library.js`, `quiz.js`,
-  `i18n.js`, **`video.js`** (now a real player, not a stub) — all
-  functional. `analytics.js`, `booking.js`, `dashboard.js` remain stubs
-  reserved for real backend wiring.
-- **SEO/config** — `robots.txt`, `sitemap.xml`, JSON-LD schema.
-
-### First-run flow — onboarding → splash → homepage
-
-Two new pages, both chrome-less (no navbar/footer) and excluded from
-search indexing (`noindex` + `robots.txt`):
-
-- **`onboarding.html`** — a 5-step flow: **(1) language** (English/
-  Kiswahili), **(2) a guest-or-join fork**, then — only if the person
-  chooses to join — **(3) level of education**, **(4) how you heard about
-  us**, **(5) goals** (multi-select). Choosing **Guest** on step 2 skips
-  straight to the splash screen with no further questions; choosing
-  **Join** continues through steps 3–5. The progress bar always shows 5
-  segments regardless of path, and Back navigation from step 3 correctly
-  returns to the fork (step 2), not back through language again. Answers
-  save to `localStorage` (`s21-onboarding-answers`, `s21-onboarded`) —
-  picking Kiswahili also sets `s21-lang` so the homepage's language toggle
-  (`js/i18n.js`) picks it up automatically. A "Skip for now" link is
-  always available as an escape hatch.
-- **`splash.html`** — a full-screen branded splash using the uploaded
-  mascot artwork (`images/logo/smart21brain-mascot.png`, resized from
-  1254px/1MB down to 640px/~320KB for the web), with a fade/scale-in
-  animation and a short loading-dots animation, then auto-redirects to
-  `index.html` after ~2.2 seconds.
-
-**How the gate works now** (inline blocking script at the very top of
-`index.html`'s `<head>`, before any other resource loads): **every fresh
-load of `index.html` redirects to `onboarding.html` first** — typing the
-URL, a bookmark, a refresh, opening a new tab all trigger it, every time.
-The only load of `index.html` that's allowed straight through is the one
-immediately following a legitimate `onboarding.html` → `splash.html` →
-`index.html` hand-off, tracked by a one-time `sessionStorage` flag
-(`s21-from-splash`) that `splash.html` sets right before its own
-redirect and that `index.html` deletes the instant it reads it — so it
-only ever covers that one transition and can't be reused to skip
-onboarding on a later visit. In short: **onboarding always runs when the
-site is "started" via `index.html`**, not just on a visitor's first-ever
-visit.
-
-The gate is only on `index.html` (the site's actual "start") — direct
-links to inner pages like `courses.html` are left alone.
-
-### Real root-cause fix — sidebar columns no longer stretch site-wide
-
-The AOS-opacity fix (below) turned out to only be part of the story — the
-overlap kept happening even with animations fully disabled, which meant
-there was a second, independent, always-on bug. Found it by auditing
-every two-column "main content + sidebar" layout on the site: Bootstrap's
-`.row` stretches flex columns to equal height **by default**, and
-`.s21-card`'s base CSS sets `height: 100%`. So on every page with a
-shorter sidebar next to taller main content — `course.html`, `book.html`,
-`video.html`, `game.html`, `game-multiplication.html`, `quiz.html`,
-`blog-post.html`, `admin.html`, `dashboard.html`, `parents.html`,
-`teachers.html` — the sidebar card(s) were silently inflating to match
-the much taller column next to them, well beyond their real content
-height. That's not cosmetic slack — it's exactly what produces the kind
-of overlap in the screenshots, especially combined with any positioned
-element nearby.
-
-Fixed at the actual mechanism, not per-page: every one of those 11 pages'
-content+sidebar row now has `align-items-start` added
-(`row g-5 align-items-start` / `row g-4 align-items-start`), so columns
-size to their own natural content height and never stretch to match a
-taller sibling. Then re-scanned the *entire* site programmatically for
-any other `col-lg-7/8/9` + `col-lg-3/4/5` row missing the same safeguard
-— none found. This is the systemic fix; the earlier `course.html`-only
-`.sticky-card` patch is now redundant (harmless, still present) but the
-real fix is `align-items-start` applied everywhere the pattern occurs.
-
-Also added a cache-busting version string (`?v=4`) to every page's CSS
-`<link>` tags, since repeated fixes not showing up is also consistent
-with a browser serving a stale cached copy of `style.css` from an earlier
-download — worth ruling out on your end too by re-downloading this latest
-zip fresh rather than reusing an already-extracted folder.
-
-### Full bilingual support — English & Kiswahili
-
-`js/i18n.js` was rewritten from a homepage-only demo into a real,
-site-wide language system:
-
-- **Every one of the 25 standard pages** now has the language toggle
-  button (desktop navbar icon + mobile menu button) and links `i18n.js` —
-  previously only `index.html` did.
-- **Navbar and footer are fully bilingual on every page** — nav links,
-  Log In/Get Started, the footer tagline, all three footer columns
-  (Quick Links, Learning, Resources), and the legal links at the bottom.
-- **The homepage (`index.html`) is fully translated** — hero (badge,
-  headline, subline, lead paragraph, search placeholder, all 3 CTA
-  buttons, all 4 stat labels), and every section's eyebrow + heading +
-  key paragraph + "view all" link across Subjects, Courses, VideoHub,
-  Kids, Library, Games, Continue Learning, Achievements, Teachers,
-  Testimonials, Blog, and the Newsletter band.
-- **`onboarding.html` is fully translated and switches live** — picking
-  Kiswahili on step 1 immediately re-renders the rest of the wizard
-  (steps 2–5, button labels) in Kiswahili right away, not just on a
-  future page load, via a small `window.S21_applyLang()` hook exposed by
-  `i18n.js`.
-- **`splash.html`**'s tagline is translated too.
-- Added **`data-i18n-html`** as a second attribute alongside `data-i18n`:
-  plain `data-i18n` swaps `textContent` (safe for plain strings);
-  `data-i18n-html` swaps `innerHTML` for the few strings that need inline
-  markup preserved (the homepage hero headline has `<em>` and `<br>` —
-  swapping via `textContent` would have permanently destroyed that
-  formatting on every language switch, including switching back to
-  English).
-- The choice persists in `localStorage` (`s21-lang`) and is honored by
-  every page automatically on load.
-
-**Every `data-i18n`/`data-i18n-html`/`data-i18n-placeholder` key actually
-used anywhere in the 31 HTML files was cross-checked against both
-language dictionaries programmatically** — 120 keys used, all 120 present
-in both English and Kiswahili, zero missing either direction. Both
-`js/i18n.js` and `onboarding.html`'s inline script were also verified to
-be syntactically valid JavaScript.
-
-**Scope note:** catalog card content (individual course/video/book titles,
-testimonial quotes, blog post bodies, dashboard demo data, etc.) remains
-English-only — translating every piece of that placeholder content wasn't
-attempted, since it's demo data that would be replaced by a real backend
-anyway. What's translated is the site's actual structure and navigation:
-everything a visitor sees on every page (nav + footer) plus the full
-homepage and the entire first-run onboarding flow.
-
-### Real Google Map — no API key needed
-
-`contact.html`'s map placeholder is now a **working embedded map**, not a
-placeholder. Google offers a key-free embed URL format
-(`google.com/maps?q=...&output=embed`) alongside the official (API-key-
-gated) Maps Embed API — this uses that key-free format, pointed at
-"Kibaha, Pwani, Tanzania" to match the address already
-shown on the page. No account, billing, or API key setup required. A
-comment in the HTML shows how to swap it for the official Embed API (with
-its own styling controls) if a real API key is ever added later — but the
-site doesn't require one to have a functioning map today.
-
-### Round 3: contact.html + profile.html overlap, pricing.html badge, Contact in navbar
-
-The `align-items-start` fix from the previous round used a character-window
-regex to scan for unsafe rows, which missed `contact.html` and
-`profile.html` because their second sidebar column happened to sit further
-into the source than the scan window checked — a real gap in that
-verification method, not just those two pages being untouched. Re-did the
-audit properly this time using an actual HTML parser (BeautifulSoup) that
-inspects every `.row`'s direct children and flags any two-column row with
-mismatched `col-lg-*` widths and no `align-items-start`/`align-items-center`
-— caught exactly these two, confirmed zero remaining afterward, and will
-use the parser-based method (not a regex window) for any future audit of
-this kind.
-
-Also found and fixed two more issues while auditing `pricing.html`
-specifically (as asked): the "Most Popular" badge on the Premium plan was
-positioned above its own card's top edge (`top: -14px`) while its parent
-also had `.s21-card`'s inherited `overflow: hidden`, silently clipping the
-badge invisible — fixed by giving `.pricing-card` `overflow: visible`. And
-the Premium card's `transform: scale(1.04)` emphasis effect grew it
-visually without reserving extra grid space, letting it crowd into its
-neighbors at narrower widths — removed in favor of border-color + shadow
-only, which achieves the same "featured" look with zero overlap risk.
-
-**Contact added to the top navbar** on all 25 standard pages (not the 4
-chrome-less auth pages or the onboarding/splash pages, which have no
-navbar) — previously it only lived in the footer and the mobile menu.
-
-### Fixed: content "ghosting" and overlapping across screenshots
-
-Multiple screenshots showed text semi-transparently overlapping other
-content (e.g. a heading readable *through* the footer below it) on
-several different pages. Two opaque HTML elements with solid backgrounds
-cannot do that in a real single-frame render — the only way you see both
-layers blended like a double exposure is if at least one of them was
-still mid-fade (partial opacity) when the screenshot was taken. The
-culprit: **every section on the site uses AOS.js scroll-reveal
-animations** (`data-aos="fade-up"` etc.), which start elements at
-`opacity: 0` and fade them in over 650ms as they scroll into view. Any
-screenshot/PDF/"full page" capture tool that grabs the page before that
-transition finishes — which is common with automated scroll-and-stitch
-capture tools — will catch elements partway through their fade, exactly
-producing this ghosted overlap look.
-
-Fixed by neutralizing AOS entirely at the CSS level: `[data-aos] {
-opacity: 1 !important; transform: none !important; transition: none
-!important; }` in `css/style.css`, so every element is always fully
-visible from the moment the page loads, on every page, regardless of
-scroll position or how/when a screenshot is taken. AOS's `<script>` tags
-and `data-aos` attributes are still present in the markup (harmless,
-inert) rather than stripped out everywhere, but the reveal effect itself
-is fully disabled site-wide.
-
-(Also caught and fixed in the same pass: the CSS `@import` for Google
-Fonts briefly ended up after other rules during this edit, which the CSS
-spec requires to be first or the browser silently drops it — corrected
-before shipping, and confirmed with a fresh full-site HTML tag-balance
-check that nothing else broke.)
-
-### Layout bug fix — sticky sidebar overlapping the footer
-
-A real bug was reported (and reproduced) on `course.html`: the sticky
-"enroll" sidebar card was visually overlapping the footer and other
-content while scrolling. Root cause: `.s21-card`'s base CSS sets
-`height: 100%`, and Bootstrap's `.row` stretches flex columns to equal
-height by default — so the sidebar column stretched to match the *much
-taller* left column (full course description, chapters, reviews), and
-`position: sticky` then kept that oversized box partially pinned on
-screen well past where it should have stopped, overlapping content below
-it. Fixed with a new reusable `.sticky-card` class (`height: auto;
-align-self: flex-start;`) applied to the sidebar, and audited the rest of
-the site to confirm this was the only place the same combination
-(`.s21-card` + `position: sticky` + a taller sibling column) occurred.
-
-While investigating, a full-site HTML tag-balance validation pass also
-caught **two stray extra `</div>` tags** each in `game.html` and
-`game-multiplication.html` (leftover from an earlier content edit) —
-harmless in most browsers' error-correcting parsers, but incorrect
-markup. Both fixed; all 29 pages now pass a strict open/close tag check
-with zero errors.
-
-### Dark mode only — toggle removed
-
-The light/dark switcher has been removed entirely (navbar, mobile menu,
-and the book reader toolbar) — Smart21Brain now always runs in dark mode.
-Every page's `<html>` tag is hardcoded to `data-theme="dark"`, and
-`js/darkmode.js` was simplified from a full toggle-with-persistence system
-down to a one-line lock: it clears out any stale `s21-theme` value a
-returning visitor might have saved in `localStorage` from before, and
-forces `data-theme="dark"` regardless of system preference. There is no
-remaining UI anywhere on the site to switch back to light mode.
-
-### Real favicon + real icons everywhere (not just the AI feature)
-
-Two gaps fixed across the whole site, not just one page:
-
-1. **`favicon.ico` never actually existed** — every page linked to it, but
-   the file itself was missing (browsers were silently failing to load a
-   tab icon on all 29 pages). Generated a real one with Pillow from the
-   same brain-mark shape used in the navbar logo: `favicon.ico`
-   (multi-resolution 16–256px) plus `icons/favicon-32.png`,
-   `icons/favicon-16.png`, `icons/apple-touch-icon.png`, and
-   `icons/icon-512.png` for PWA/home-screen use. All 29 pages now link all
-   three icon variants.
-2. **64 emoji-as-icon replaced with real Font Awesome icons.** Game tiles,
-   subject/achievement badges, the hero's floating path badges, and the
-   quiz result screen were all using raw emoji characters (🔢🔬💻🏆➕✖️🧩🍕🧬
-   etc.) as their icon — inconsistent across OS/browsers and out of step
-   with the rest of the site, which already used Font Awesome everywhere
-   else. Replaced every icon-slot emoji with a semantically matching
-   `fa-solid` icon (e.g. 🔬 → `fa-flask`, 💻 → `fa-laptop-code`, 🧬 →
-   `fa-dna`) across `index.html`, `games.html`, `game.html`,
-   `game-multiplication.html`, `kids.html`, `dashboard.html`,
-   `quiz.html`/`quiz.js`, `forgot-password.html`, `reset-password.html`.
-   Purely decorative inline text emoji in prose (e.g. the 👋 wave in
-   "Welcome back, Amara! 👋") were left alone — those aren't standing in
-   for a missing icon, they're just friendly copy.
-3. **Fixed a real CSS bug found in the process**: `.game-emoji` was only
-   ever defined as `.game-card .game-emoji`, so every standalone use
-   outside a `.game-card` (kids-zone tiles, the achievements badge row,
-   the homepage games preview) had **no base styling at all** — no fixed
-   size, shape, or color, just raw emoji sized to their font. Promoted the
-   rule to a real base `.game-emoji` class with proper sizing and
-   `color:#fff` so FA icons render consistently everywhere it's used.
-
-### Games — Addition Race + Multiplication Rush
-
-`js/games.js` is now a **shared engine** for arithmetic games, not a
-single-purpose script: each game page sets `window.S21_GAME_CONFIG =
-{ operation, leaderboardKey }` before the script loads, and the engine
-picks the right problem generator (addition or multiplication) while
-reusing all the shared HUD/timer/lives/leaderboard logic. `game.html`
-(Addition Race) and `game-multiplication.html` (Multiplication Rush, times
-tables up to ×12, difficulty ramps with level) are both fully playable.
-
-**Honesty fix:** previously, 15 of the 16 tiles on `games.html` silently
-linked to the Addition Race page regardless of their label (e.g. clicking
-"Human Body Match" opened an addition quiz) — a real bug. This is now
-fixed: only the two built games link anywhere; the other 14 tiles are
-visually marked **"Coming soon"** and are non-clickable, so nothing
-misleads the visitor about what's actually playable. Adding a third real
-game means adding a new operation to `OPERATIONS` in `games.js`, cloning
-`game-multiplication.html`, and un-marking its tile on `games.html`.
-
-### Custom video player
-
-`video.html` + `js/video.js` — a real `<video>` element with a fully
-custom control layer (native browser controls are hidden): play/pause,
-seek bar, volume, mute, playback speed menu (0.5x–2x), captions toggle
-(uses the `<track>` element), picture-in-picture, fullscreen, and a
-**theater mode** toggle that widens the player. Controls auto-hide after
-2.5s of inactivity while playing. Clickable **chapter markers** jump to a
-timestamp and highlight as playback passes through them. Keyboard
-shortcuts: space (play/pause), ←/→ (seek ±5s), `f` (fullscreen), `m`
-(mute). The demo `<source>` is a small public CC0 sample video used only
-as a placeholder — swap it for real hosted/CDN video files, and swap the
-speed/caption menu for real multi-bitrate sources when you have them.
-Every "play" button across the site (VideoHub, homepage, kids zone,
-cartoons, dashboards) already links here.
-
-### i18n (English/Kiswahili)
-
-`js/i18n.js` is a small, dependency-free pattern: elements tagged
-`data-i18n="key"` get their text swapped from a `STRINGS` dictionary, the
-choice persists to `localStorage`, and a `data-lang-toggle` button flips
-between languages. **Only the homepage navbar is wired up as a working
-example** (click the "SW" pill next to the dark-mode toggle) — extending
-this to the rest of the site means adding `data-i18n` attributes to more
-elements and more keys to `STRINGS`, which is intentionally left as the
-next content-translation pass rather than translating all 27 pages'
-copy site-wide in one shot.
-
-### Admin dashboard
-
-`admin.html` follows a sidebar-and-content layout distinct from the other
-dashboards (Overview / Users / Content moderation / Payments / Settings).
-Content moderation rows have working Approve/Reject buttons (visual only —
-wire to a real moderation API); the same `.dash-table`/`.status-chip`
-components from `teachers.html` are reused for the users table.
-
-### Working category filters
-
-`courses.html`, `videos.html`, `library.html` and `blog.html` all have
-**functional** filter buttons now (previously decorative) — clicking
-"Mathematics", "Beginner", etc. actually shows/hides the matching cards
-client-side, via a small inline script per page keyed off `data-level`/
-`data-category` attributes on each card. `gallery.html`'s filters worked
-this way from the start. This is a client-side filter over the static demo
-content — a real backend would paginate/filter server-side instead.
-
-### Addition Race — how it works
-
-`js/games.js` drives `game.html`: 60-second timer, 3 lives, score, and a
-level that increases every 5 correct answers in a row (which also raises
-the difficulty of the numbers generated). Game-over saves a name + score to
-a per-device leaderboard in `localStorage` (key `s21-addition-race-scores`).
-The HUD/start/play/game-over screen pattern (`#game-start-screen`,
-`#game-play-screen`, `#game-over-screen`, `.game-panel`, `.game-hud`) is
-reused by `quiz.js` too, and is written to extend to the next games —
-swap `newProblem()` for the new game's logic and reuse the rest.
-
-### Book reader — how it works
-
-`js/library.js` powers the reader embedded in `book.html`: page navigation
-(buttons + arrow keys), font-size and zoom controls, a bookmark button that
-persists the last-read page to `localStorage` per book
-(`s21-bookmark-<book-id>`), search-inside-the-book (jumps to the first page
-containing the term and highlights it), and a fullscreen toggle. The dark
-mode toggle in the reader toolbar reuses the site-wide theme system. Sample
-content is a 6-page short story — swap the `PAGES` array for real chapter
-text (or paginate a longer text) to reuse this for any book.
-
-### Quiz engine — how it works
-
-`js/quiz.js` powers `quiz.html`: 5 multiple-choice questions, a 20-second
-per-question timer, instant right/wrong styling on the options, a plain-
-language explanation after every answer, running score, and a results
-screen with a score-based message. Swap the `QUESTIONS` array to make a
-new quiz (Mathematics Quiz, Science Quiz, etc.) — everything else is reused.
-
-### Course Engine (Phase 8) — Modules, Final Exam, Certificates
-
-The real (backend-wired) course engine, separate from the standalone
-`js/quiz.js` demo above, now follows:
-
+## Deploy (5 steps)
 ```
-Course
-│
-├── Module 1
-│   ├── Lesson 1
-│   ├── Lesson 2
-│   └── Quiz            (a normal `quizzes` row — no separate authoring system)
-│
-├── Module 2
-│   ├── Lesson 3
-│   ├── Lesson 4
-│   └── Quiz
-│
-└── Final Exam           (optional; sits above the modules, not inside one)
+npm i -g wrangler && wrangler login
+wrangler d1 create chopanet            # paste the database_id into wrangler.toml
+wrangler d1 execute chopanet --remote --file=schema.sql
+wrangler secret put JWT_SECRET           # openssl rand -hex 48
+wrangler secret put ENC_KEY              # openssl rand -hex 32  (64 hex chars)
+wrangler secret put WEBHOOK_SECRET       # openssl rand -hex 24
+wrangler deploy
+```
+Local test: `wrangler d1 execute chopanet --local --file=schema.sql && wrangler dev`
+
+## Pages
+`login.html` (sign in / create account / forgot / reset) · `index.html` (dashboard) · `portal.html?r=ROUTER_ID` (customer pays and gets a voucher; link it from your hotspot login page).
+
+## MikroTik (RouterOS v7 REST)
+Workers can't open raw TCP/API port 8728 or reach private IPs, so the Worker talks to the router's **REST API over HTTPS**:
+```
+/ip service set www-ssl certificate=<valid cert> disabled=no
+/user group add name=chopa policy=read,write,api,rest-api,test
+/user add name=chopaapi group=chopa password=STRONG
+```
+The router needs a public hostname with a valid certificate (Let's Encrypt, or Cloudflare Tunnel to the router/LAN). Self-signed certs are rejected by Workers.
+
+## Payments (Infinity Pay)
+Customer picks a package -> Worker calls `POST /v1/collections/wallet-push` (Idempotency-Key = our reference) -> customer approves on phone -> InfinityPay sends `collection.success` to `/api/pay/webhook` -> Worker verifies the signature, acknowledges quickly, then issues the voucher and pushes it to the router in a background task. If a webhook is missed, the portal's status poll asks Infinity Pay directly after 20s.
+
+1. Dashboard: create an API key (scopes `collections:write`, `collections:read`); `sk_test_...` for sandbox, `sk_live_...` after KYC.
+2. `wrangler secret put INFINITYPAY_API_KEY` (needs `collections:write` and `collections:read` scopes). The direct wallet-push endpoint identifies your business from this API key; no merchant ID is sent.
+3. InfinityPay Dashboard > Webhooks: set URL to `https://<your-domain>/api/pay/webhook` and subscribe to collection events. A signing secret is optional: if configured, store it with `wrangler secret put WEBHOOK_SECRET`; otherwise the Worker verifies webhook events by looking up the collection with the API key. Test webhooks are ignored for voucher issuance.
+4. Test with the sandbox key before switching to `sk_live_`.
+
+`PAYMENTS_PROVIDER = "mock"` auto-confirms (local testing only). Any other value is live.
+The Worker accepts `collection.success` and `collection.successful`; only a provider-confirmed successful collection issues a voucher.
+
+## Emails
+Set `RESEND_API_KEY` (+ `MAIL_FROM`) for reset emails; without it the reset link is printed in `wrangler tail`.
+## Rate limiting
+Add a Cloudflare WAF rate-limit rule on `/api/auth/*` and `/api/pay/checkout`.
+
+## Making customers land on the portal (MikroTik)
+1. Upload `mikrotik/login.html` to the router as `hotspot/login.html` (edit `ROUTER_ID`). It forwards every new WiFi user to `portal.html`, passing the router's login URL so the portal can log them in automatically after paying or entering a voucher.
+2. In the Hotspot server profile, add **HTTP PAP** to the existing `login-by` methods (do not remove other methods you still use). This portal posts the voucher credentials to the router's login URL.
+3. In `mikrotik/login.html`, replace `ROUTER_ID` with the numeric router ID shown in the ChopaNet dashboard/API.
+4. Walled garden (so the portal loads before login): `/ip hotspot walled-garden add dst-host=chopatech.com` (and `*.chopatech.com`).
+5. Free trial: create a package with price 0. It can be claimed once per phone number per 24h.
+
+
+## Important production checks (updated)
+
+- Keep `PAYMENTS_PROVIDER = "live"` in production. Never use `mock` on a live hotspot.
+- The InfinityPay API key must have both `collections:write` and `collections:read` scopes.
+- Configure the webhook in the InfinityPay dashboard to `https://chopatech.com/api/pay/webhook` and subscribe to `collection.success`, `collection.failed`, and `collection.reversed`.
+- Store the exact webhook signing secret with `wrangler secret put WEBHOOK_SECRET`. This build requires a valid signature and performs voucher creation/router delivery after returning HTTP 200, avoiding InfinityPay webhook timeouts.
+- A wallet-push `202` response means only that the prompt was sent. Revenue is counted only after InfinityPay confirms `successful`.
+- The portal now waits for the voucher to be pushed to MikroTik before attempting hotspot login. Failed router pushes are retried during payment-status polling and are visible in Voucher Management.
+- Router REST API must be reachable by the Worker over HTTPS at `https://ROUTER_HOST:PORT/rest`. The hostname must resolve publicly (for example through a correctly configured Cloudflare Tunnel), use a valid TLS certificate, and must not be protected by a Cloudflare Access login page in front of the REST API.
+- Never upload `.wrangler/` state folders or local database/cache files to source control or share them in project archives.
+
+
+
+## Customer voucher login (six-digit token)
+
+- New vouchers are numeric tokens of exactly six digits (`000000`–`999999`). Existing four-digit and legacy eight-character vouchers remain accepted during transition.
+- Customers enter one token only. The portal sends the token as the internal MikroTik HotSpot user name and sends an empty password; customers never enter a separate username or password.
+- MikroTik HotSpot still uses its internal `username` request field. Keep `http-pap` enabled on the HotSpot server profile so the external portal can submit the token.
+- New vouchers pushed after this update are created on the router with an empty password. Previously issued eight-character vouchers retain their old password and remain accepted by the portal until they expire or are revoked.
+- Important capacity limit: the current database schema has a globally unique `vouchers.code` column. Six digits provide up to 1,000,000 possible codes total in that database, not 1,000,000 per router. Do not bulk-generate beyond the remaining unused codes.
+
+## Automatic cash-voucher recording (MikroTik on-login)
+
+Dashboard-generated vouchers are recorded as cash sales automatically on the first successful MikroTik login. InfinityPay vouchers are excluded because they have a `payment_id`.
+
+1. Create a long random event secret and add it to Cloudflare Workers:
+   `npx wrangler secret put HOTSPOT_EVENT_SECRET`
+2. Deploy the Worker: `npx wrangler deploy`
+3. On the MikroTik, set the `on-login` script on every Hotspot User Profile used by your packages (the example below assumes router ID `3`, profile `default`, and the same secret entered in step 1):
+
+   `/ip hotspot user profile set [find name="default"] on-login="/tool fetch url=\"https://chopatech.com/api/hotspot/login?r=3&u=$user&k=YOUR_LONG_SECRET\" keep-result=no"`
+
+Replace `YOUR_LONG_SECRET` with the exact secret. Repeat for any other profile named in your packages. The event is sent only after MikroTik accepts the voucher login. Do not share the secret publicly. Ensure the `on-login` script is installed on every Hotspot User Profile used by your packages.
+
+
+## Voucher suspension and remaining-time behavior
+
+- Voucher Management now has **Suspend** and **Resume** controls. Suspending disables the matching Hotspot user on MikroTik and removes any active session; resuming enables that same user again.
+- The package duration starts on the first successful login and is stored as an absolute expiry timestamp. Wi-Fi-off time is deducted. On every reconnect, the Worker recalculates RouterOS `limit-uptime` as accumulated uptime plus the remaining wall-clock time.
+- A Cloudflare scheduled task checks voucher usage against MikroTik cumulative user uptime every minute. Voucher time is consumed only while the customer is connected; phone shutdowns, router power cuts, and network outages do not consume the remaining time. When the router returns, the task restores the original uptime limit and re-enables vouchers that still have time remaining. Fully consumed vouchers are disabled. Apply `migration-voucher-session-recovery.sql` once to existing D1 databases.
+- For an existing D1 database that already has voucher suspension enabled, run `npx wrangler d1 execute chopanet --remote --file=migration-voucher-wall-clock.sql` once before deploying. If the `suspended` column is still missing, run `migration-voucher-suspension.sql` first. For a brand-new database, `schema.sql` already includes all three columns.
+
+## Updating an existing installation
+
+1. Back up the D1 database.
+2. Run the wall-clock migration above once (do not run it twice; SQLite will report duplicate columns).
+3. Confirm `HOTSPOT_EVENT_SECRET` is configured in Workers. If it is missing, set it with `npx wrangler secret put HOTSPOT_EVENT_SECRET` and use the same value in the MikroTik profile script.
+4. Deploy with `npx wrangler deploy`. The included one-minute cron trigger handles expiries.
+5. Ensure the MikroTik `on-login` callback is installed on every Hotspot User Profile used by the packages. Without this callback, automatic cash recording, first-use activation and reconnect timer recalculation cannot work.
+
+Existing vouchers that were already used before the wall-clock migration do not have a reliable first-use timestamp in the old database. Their original expiry cannot be reconstructed safely; test with newly generated vouchers first and manually retire any old voucher whose remaining time is uncertain.
+
+
+## Cash voucher recording update
+For an existing D1 database, apply `migration-cash-voucher-on-login.sql` once before deploying this version. Cash voucher sales are inserted only by the successful MikroTik hotspot on-login callback. Vouchers generated from the dedicated Batch Voucher Printing page are marked `cash_recordable=0` and never enter Cash Sales. Unused vouchers are not counted as sales.
+
+
+## Important: cash voucher sales are recorded only after successful Wi-Fi login
+
+- Generating a voucher, pushing it to MikroTik, or printing it does **not** create a Cash Sale.
+- The Worker inserts one Cash Sale when MikroTik runs its Hotspot User Profile `on-login` event after accepting the customer's token.
+- The database unique constraint on `voucher_sales.voucher_id` prevents duplicate sales when a customer reconnects.
+- Batch-print vouchers are marked `cash_recordable=0` and are never added to Cash Sales.
+- Online-payment vouchers are excluded from Cash Sales because they have a `payment_id`.
+
+### Required MikroTik setup
+
+Set the `on-login` script on **every Hotspot User Profile used by paid packages**. Replace `3` with the router's ID in ChopaNet and replace `YOUR_LONG_SECRET` with the exact `HOTSPOT_EVENT_SECRET` configured in Cloudflare:
+
+```routeros
+/ip hotspot user profile set [find name="default"] on-login="/tool fetch url=\\"https://chopatech.com/api/hotspot/login?r=3&u=$user&k=YOUR_LONG_SECRET\\" keep-result=no"
 ```
 
-and the completion algorithm:
+Repeat for each profile used by your packages. If this callback is missing, MikroTik can authenticate the customer but ChopaNet will not receive the login event and cannot record the Cash Sale. Test with a newly generated non-batch voucher after deployment.
 
+
+### Quick MikroTik setup reference
+
+See `MIKROTIK-CASH-LOGIN-COMMAND.txt` for the exact RouterOS command. The complete `on-login` script must be quoted as one property value; do not enter `/tool fetch` directly as the `on-login` assignment. Install it on every Hotspot User Profile used by paid voucher packages.
+
+## Plans Management update (December 2026)
+
+The Plans page now follows the supplied two-column reference layout. Before deploying this version to an existing Cloudflare D1 database, run `migration-plan-management.sql` once against the same D1 database to add router targeting and download/upload Mbps fields. Then deploy the updated Worker and upload the updated `public/` assets. Existing plans remain global by default and retain their current price, duration, quota, and profile.
+
+Note: the plan speed values are currently stored and displayed as plan settings. They are not automatically pushed as MikroTik queue/profile speed limits by this release.
+
+## End Users: delete and automatic voucher-login records
+
+Apply the new D1 migration once before deploying this version:
+
+```bash
+npx wrangler d1 execute YOUR_DATABASE_NAME --remote --file=./migration-end-user-recording-delete.sql
 ```
-Lessons completed → Required percentage → Final assessment →
-Passing score → Course completed → Certificate
-```
 
-A course's "units" are its lessons plus one unit per module that has its
-own quiz; once enough are done to clear `courses.passing_score` (the
-required %), the optional Final Exam unlocks, and clearing
-`final_exam_passing_score` on it is what actually completes the course —
-issuing a certificate automatically the first time every gate clears. A
-course with no final exam completes as soon as the percentage gate is
-met, so every course built before Phase 8 keeps working unchanged, and
-`module_id` on a lesson is nullable so a course can stay a flat lesson
-list forever if that's all it needs.
+Replace `YOUR_DATABASE_NAME` with the `database_name` value in `wrangler.toml`.
 
-- **`src/lib/course-engine.js`** — the shared calculation + certificate
-  issuance, called from lesson completion and from quiz-attempt
-  submission (`src/handlers/course-lessons.js`, `src/handlers/quizzes.js`).
-- **`src/handlers/course-modules.js`**, **`src/handlers/certificates.js`**
-  — module CRUD, and certificate lookup/public verification.
-- **`module-quiz.html`/`js/module-quiz.js`** and **`final-exam.html`/
-  `js/final-exam.js`** — the two quiz-taking pages the course page links
-  to; the final exam page refuses to render until the API reports
-  `progress.final_exam.unlocked`.
-- **`certificate.html`/`js/certificate.js`** — a printable certificate,
-  and the same page anyone can open with just the code to verify it's
-  real (`GET /api/certificates/:code`, public, no sign-in), the same
-  pattern `school-verify.html` uses for student ID cards.
-- **Demo course**: *Fractions Made Fun* is fully built out end-to-end —
-  2 modules with real quizzes + a 5-question final exam — so the engine
-  ships with one real, click-through-able example rather than an empty
-  skeleton.
-- See `course-engine-schema.sql` for the schema and
-  `migrations/phase8-course-engine-v2.sql` for upgrading a database that
-  was already running before Phase 8 existed.
+End Users now shows the phone and payment source/amount for online-paid vouchers, and the last successful hotspot login time. The MikroTik `/ip hotspot user profile on-login` callback updates the voucher's activation/login timestamp after successful authentication. Deleting an End User removes the matching hotspot active session and RouterOS hotspot user, then hides the user from End Users while preserving payment and cash-sales history for reports.
 
 
-## Design tokens
+### Batch Voucher Printing: automatic Cash Sales
 
-| Token | Value | Use |
-|---|---|---|
-| `--s21-primary` | `#0B6E4F` | Brand green — nav, buttons, links |
-| `--s21-secondary` | `#FFD166` | Warm accent — CTAs, kids zone |
-| `--s21-accent` | `#EF476F` | Pink accent — AI assistant, CTA band |
-| `--s21-bg` / `--s21-text` | `#F8F9FA` / `#222222` | Base surface & text |
+Batch Voucher Printing vouchers are treated as normal cash vouchers. A sale is
+inserted into `voucher_sales` only after the customer's first successful MikroTik
+Hotspot login. The unique `voucher_sales.voucher_id` constraint and
+`INSERT OR IGNORE` prevent duplicate sales when the customer reconnects.
 
-Fonts: **Fredoka** (display/headings — rounded, friendly) + **Plus Jakarta
-Sans** (body — clean and legible at small sizes). Signature visual: the
-hero's hand-drawn **learning path** connecting subject badges, echoing the
-gamified course-path idea used throughout (progress bars, streaks, badges).
+For an existing D1 database, run `migration-batch-print-sales.sql` once to
+enable already-generated batch vouchers. Ensure the MikroTik `on-login` script
+is configured on every Hotspot User Profile used by the packages.
 
-## Every interior page follows the same recipe
 
-Copy the `<header>` navbar + offcanvas + `<footer>` + floating-action stack
-+ AI panel block from `about.html` or `videos.html`, swap the `active` nav
-class to the current page, and build the `<main>` content using the
-existing component classes (`.s21-card`, `.media-card`, `.book-card`,
-`.game-card`, `.subject-card`, `.btn-s21-*`, `.badge-pill`, `.progress-s21`,
-etc.) — no new CSS should be needed for most pages.
+## NOC / ISP Operations expansion
 
-## Not yet built
+See `CHOPANET-ISP-NOC-IMPLEMENTATION-SW.md` for the NOC dashboard, `/api/noc/summary`, failed-payment alerts, deployment steps, security notes, and remaining integrations. Open `public/noc.html` after signing in to use the NOC wallboard.
 
-Essentially everything from the original brief is now built, including a
-real video player. What remains is either a real backend/third-party
-integration (can't be completed without your own accounts/keys) or a
-deliberate scope decision documented above:
 
-1. Real payment integration (Stripe/PayPal/M-Pesa/Airtel Money/Tigo Pesa —
-   server-side only, never client-side secret keys).
-2. Live EmailJS + Google Maps on `contact.html` (placeholders + exact
-   integration comments are already in place).
-3. Full-site i18n copy translation (pattern is built in `js/i18n.js`,
-   applied to the homepage navbar as a working example).
-4. Wiring `analytics.js`, `booking.js` and `dashboard.js` to a real
-   backend — everything currently renders fine with static/demo data.
-5. A real moderation/admin API behind `admin.html`'s Approve/Reject
-   buttons, and a real content pipeline behind the video player's
-   quality-selector menu (currently single-source, single-quality).
+### NOC Dark UI v3
+The NOC screen is available at `/noc.html?v=3` after sign-in. Select the actual WAN interface and allow two polls before reading throughput. Fullscreen mode is available via Big Screen. GPON/AP and Internet quality integrations remain unconfigured.
 
-## Integrations that need real keys (never hard-code secrets)
+## ISP Operations (Network monitoring, support, technicians, inventory, speed test & notifications)
 
-EmailJS (contact form), Google Maps (contact page), payment providers
-(Stripe/PayPal/M-Pesa/Airtel Money/Tigo Pesa — server-side only), and any
-backend for auth, courses, videos, books, games, quizzes, analytics.
+Apply `migration-isp-operations.sql` to the existing D1 database before deployment. Read **CHOPANET-OPERATIONS-SETUP-SW.md** for LAN agent installation, LibreSpeed, SMS/Telegram settings, UI entry points and tests. These integrations are not pre-configured with live credentials. No voucher/payment schema migration is required for the Operations module itself.
+
+### Native Live Speed Monitoring
+Admin Dashboard > Speed Test automatically checks HTTP reachability every 5 seconds while the Speed Test tab is visible and runs bounded quick download/upload samples in consecutive 10-second cycles. Full Test remains manual. Native office agent continuously measures against the ChopaNet origin and reports D1 history without LibreSpeed. Set SPEEDTEST_MODE=chopanet and SPEEDTEST_INTERVAL_SECONDS=10 in the local agent .env. See CHOPANET-OPERATIONS-SETUP-SW.md. Existing Operations migration is required; no additional migration. Browser measurements are not office measurements.
+
+Live refresh: NOC, dashboard data (home/users/transactions/vouchers/plans/router status/reports), sessions, notifications and Operations lists refresh every 5 seconds while visible, with in-flight protection. Edits and print/settings forms are not reloaded while active. ICMP/SNMP device polling also defaults to 5 seconds (POLL_SECONDS=5); slow responses can delay polls, and normal device history is downsampled to 30 seconds while the latest sample is always shown. Quick speed tests use 384 KiB payload (256 KiB down, 128 KiB up) and are approximate, not link capacity; use Full Test for a larger measurement.
+
+## Management Suite (new)
+See [CHOPANET-MANAGEMENT-SUITE-SW.md](CHOPANET-MANAGEMENT-SUITE-SW.md) before deploying. Existing installations must apply `migration-management-suite.sql`. Menu now links to `public/manage.html` for Router Manager, Router Setup, Sessions, RADIUS, receipts, transactions, SMS, portal designer, payment settings/gateways, and profile. UI polling uses 5 seconds without concurrent requests.
+
+## Big Screen NOC — native 10-second Speed Test
+See NOC-SPEED-TEST-10S-SW.txt. The NOC now runs the existing native browser Speed Test directly, with download/upload Mbps and a speed meter. WAN interface utilization, router availability and remote office-agent results remain separate. No new database migration.
+
+## NOC speedometer
+See NOC-SPEEDOMETER-SW.txt. The new needle dial maps live measured Mbps to a visible piecewise scale, with a separate progress bar. No schema or backend change.

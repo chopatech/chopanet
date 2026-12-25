@@ -1,0 +1,9 @@
+ChopaNet v20 | Kipimo cha download kupitia MikroTik ya ofisini
+
+1. Fungua ZIP kwenye folder mpya. Kama umebadili mfumo baada ya v17, unganisha mabadiliko yako kabla ya deploy. Hakiki Worker, D1, APP_URL na akaunti yako ya Cloudflare. Endelea kutumia ENC_KEY ileile.
+2. Kwenye CMD ndani ya chopanet-main yenye wrangler.toml, tumia
+   npx wrangler deploy
+   node verify-router.mjs
+3. Fungua https://chopatech.com/noc.html na bonyeza Ctrl + F5. Hakikisha unaona RouterOS v20. Kipimo kitaanza chenyewe kwa owner, admin au technician. Unaweza pia kufungua Operations → Speed Test.
+4. Router moja iliyosajiliwa huchaguliwa yenyewe. Kwa router nyingi, owner au admin anaweza kuchagua kupitia Operations → Speed Test → Router ya ofisini. Hakuna haja ya BTest, VPS au akaunti mpya.
+5. Soma ROUTER-SPEED-SW.txt kuhusu maana ya matokeo na njia ya kutatua hitilafu.
